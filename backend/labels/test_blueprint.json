@@ -1,0 +1,35 @@
+{
+  "image": "data/test_blueprint.png",
+  "dpi": 48,
+  "walls": [
+    {"start": [8, 318], "end": [537.5, 318], "note": "exterior bottom"},
+    {"start": [8, 9], "end": [537.5, 9], "note": "exterior top"},
+    {"start": [537.5, 9], "end": [537.5, 318], "note": "exterior right"},
+    {"start": [8, 9], "end": [8, 318], "note": "exterior left"},
+    {"start": [205, 179], "end": [205, 318], "note": "stairwell left"},
+    {"start": [313, 182], "end": [313, 318], "note": "stairwell right"},
+    {"start": [139, 132], "end": [269, 132], "note": "below shower and baths"},
+    {"start": [433, 184], "end": [537.5, 184], "note": "closet bottom"},
+    {"start": [366.5, 145.5], "end": [452.5, 145.5], "note": "closet top"},
+    {"start": [225, 9], "end": [225, 132], "note": "inner between bathrooms"},
+    {"start": [313, 9], "end": [313, 132], "note": "inner between second bath and 'Big Desktop'"},
+    {"start": [139, 9], "end": [139, 47], "note": "inner WIC / first bath, above door"},
+    {"start": [139, 84], "end": [139, 132], "note": "inner WIC/ first bath, below door"},
+    {"start": [8, 132], "end": [87, 132], "note": "master bedroom top / WIC bottom"},
+    {"start": [366.5, 129], "end": [366.5, 187], "note": "hall right"},
+    {"start": [452.5, 145.5], "end": [452.5, 184], "note": "closet divider"},
+    {"start": [518, 145.5], "end": [537.5, 145.5], "note": "right closet top"}
+  ],
+    "windows": [
+    {"start": [85, 8.1], "end": [127, 8.3], "note": "auto: north, WIC"},
+    {"start": [153, 8.4], "end": [185, 8.5], "note": "auto: north, bath"},
+    {"start": [244, 8.7], "end": [302, 8.9], "note": "auto: north, bath 2"},
+    {"start": [330, 8.9], "end": [403, 9.2], "note": "auto: north, bedrm-2"},
+    {"start": [401, 317.9], "end": [328, 318], "note": "auto: south, bedrm-3"},
+    {"start": [285, 318.1], "end": [230, 318.2], "note": "auto: south, stair"},
+    {"start": [180, 318.3], "end": [104, 318.4], "note": "auto: south, master"},
+    {"start": [538, 100], "end": [538, 135], "note": "auto: east, bedrm-2"},
+    {"start": [538, 195], "end": [538, 229], "note": "auto: east, bedrm-3"},
+    {"start": [9, 144.5], "end": [9, 182.5], "note": "auto: west, master"}
+  ]
+}

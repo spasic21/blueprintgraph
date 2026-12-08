@@ -1,0 +1,7 @@
+{
+    "image": "data/bullard_house_first_floor.json",
+    "dpi": 407,
+    "walls": [
+        {"start": [], "end": [], "note": ""}
+    ]
+}

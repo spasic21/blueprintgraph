@@ -1,0 +1,84 @@
+"""The detection pipeline, in one place.
+
+Every script and test that wants walls, windows and stairs from an image calls
+detect_plan(). The order of the steps matters (stair outlines must go before
+bridging, bridged windows must be known before the inline pass), so it is
+written once here rather than repeated in each script.
+"""
+
+from dataclasses import dataclass
+
+import numpy as np
+
+from blueprintgraph.detect.bands import BandDetection, detect_walls_from_bands
+from blueprintgraph.detect.doors import find_doorways
+from blueprintgraph.detect.junctions import Junction, find_junctions, snap_walls
+from blueprintgraph.detect.openings import bridge_windows, find_inline_windows
+from blueprintgraph.detect.rooms import find_rooms
+from blueprintgraph.detect.stairs import Stair, find_stairs, remove_stair_walls
+from blueprintgraph.models import Floor, FloorPlan, Opening, Room, Wall
+from blueprintgraph.preprocess.binarize import binarize
+
+
+@dataclass(frozen=True)
+class Detection:
+    """Everything the pipeline found in one plan, plus the images it worked from."""
+
+    walls: list[Wall]
+    windows: list[Opening]
+    doors: list[Opening]
+    rooms: list[Room]
+    stairs: list[Stair]
+    junctions: list[Junction]
+    binary: np.ndarray
+    bands: BandDetection  # the wall masks, kept for debugging
+
+
+def detect_plan(gray: np.ndarray, dpi: float) -> Detection:
+    """Find the walls, windows and stairs in a grayscale plan image.
+
+    Steps, in order:
+    1. Binarize: ink becomes white, paper black.
+    2. Wall bands: thick, straight runs of ink become wall pieces.
+    3. Stairs: stacks of treads are found, and wall pieces that are really a
+        stair's outline are dropped.
+    4. Bridging: wall pieces separated by a window are joined, and the window
+        recorded. Gaps that are not windows stay open.
+    5. Inline windows: windows drawn inside an unbroken wall are added.
+    6. Junctions: wall ends are snapped onto the walls they meet, so the walls
+        connect, and the meeting points are listed.
+    7. Doorways: the gaps that walls leave open are recorded.
+    8. Rooms: the areas that walls tand doorways enclose are found, and each
+        doorway is linked to the rooms on its two sides.
+    """
+
+    binary = binarize(gray, dpi=dpi)
+    bands = detect_walls_from_bands(binary, dpi=dpi)
+
+    stairs = find_stairs(binary, dpi=dpi)
+    pieces = remove_stair_walls(bands.walls, stairs, binary)
+
+    walls, windows = bridge_windows(pieces, binary, dpi=dpi)
+    windows = windows + find_inline_windows(walls, binary, dpi=dpi, known=windows)
+
+    walls = snap_walls(walls)
+    junctions = find_junctions(walls)
+
+    doors = find_doorways(walls, junctions, dpi)
+    rooms, doors = find_rooms(walls, doors, binary.shape, dpi)
+
+    return Detection(
+        walls=walls, windows=windows, doors=doors, rooms=rooms, stairs=stairs, junctions=junctions, binary=binary, bands=bands
+    )
+
+def to_floor_plan(found: Detection, source_uri: str, dpi: float) -> FloorPlan:
+    """Package a detection as a FloorPlan: the form that is saved, exported and edited.
+    
+    Everything goes on one floor, level 0. Doors and windows share the floor's
+    `openings` list; `kind` tells them apart. Stairs and junctions are working
+    data and are not part of the plan.
+    """
+
+    floor = Floor(rooms=found.rooms, walls=found.walls, openings=[*found.doors, *found.windows])
+
+    return FloorPlan(source_uri=source_uri, dpi=dpi, floors=[floor])

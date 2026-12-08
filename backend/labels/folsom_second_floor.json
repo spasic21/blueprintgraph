@@ -1,0 +1,40 @@
+{
+  "image": "data/folsom_second_floor.png",
+  "dpi": 402,
+  "walls": [
+    {"start": [2132.3, 941.5], "end": [3464.5, 952.5], "note": "exterior north (north block)"},
+    {"start": [580.6, 2539.6], "end": [3457.9, 2562.3], "note": "exterior south"},
+    {"start": [583.0, 1728.4], "end": [580.6, 2539.6], "note": "exterior west (left wing)"},
+    {"start": [3464.5, 952.5], "end": [3457.9, 2562.3], "note": "exterior east"},
+    {"start": [583.0, 1728.4], "end": [2128.9, 1741.8], "note": "left wing north wall"},
+    {"start": [2132.3, 941.5], "end": [2128.8, 1777], "note": "west wall of north block and stair hall, above door A"},
+    {"start": [2128.3, 1907], "end": [2127.3, 2129], "note": "stair hall west, between doors A"},
+    {"start": [2126.8, 2258], "end": [2125.6, 2551.8], "note": "stair hall west, below door A"},
+    {"start": [2130.4, 1378.7], "end": [2481, 1381.4], "note": "small bedroom south, above stair"},
+    {"start": [2276, 1531.1], "end": [2670.4, 1534.0], "note": "stair hall north"},
+    {"start": [2581.4, 1360], "end": [2580.7, 1533.4], "note": "wall below chimney, east of door C"},
+    {"start": [2671.2, 1113], "end": [2670.7, 1367], "note": "small / large bedroom, below 'no door' opening"},
+    {"start": [2670.5, 1475], "end": [2670.4, 1565], "note": "between the two B doors"},
+    {"start": [2670.1, 1700], "end": [2668.9, 2381], "note": "stair hall east"},
+    {"start": [2670.0, 1748.2], "end": [2883, 1749.8], "note": "sliding doors wall, west of opening"},
+    {"start": [3228, 1752.4], "end": [3461.2, 1754.2], "note": "sliding doors wall, east of opening"},
+    {"start": [1330.8, 1734.9], "end": [1329.8, 2111], "note": "between left-wing bedrooms, above door A"},
+    {"start": [1329.5, 2249], "end": [1328.8, 2545.5], "note": "between left-wing bedrooms, below door A"},
+    {"start": [1992, 1944.0], "end": [2128.1, 1945.0], "note": "closet top"},
+    {"start": [1868, 2099.8], "end": [2127.5, 2101.7], "note": "closet bottom"}
+  ],
+    "windows": [
+    {"start": [3460.4, 1093], "end": [3460.2, 1242], "note": "auto: east, NE bedroom, upper casement"},
+    {"start": [3460, 1469], "end": [3459.8, 1616], "note": "auto: east, NE bedroom, lower casement"},
+    {"start": [3459.6, 1869], "end": [3459.4, 2016], "note": "auto: east, SE bedroom, upper casement"},
+    {"start": [3459.2, 2279], "end": [3459, 2416], "note": "auto: east, SE bedroom, lower casement"},
+    {"start": [899, 2542], "end": [1077, 2543.5], "note": "auto: south, west bedroom"},
+    {"start": [1565, 2547.4], "end": [1739, 2548.8], "note": "auto: south, middle bedroom"},
+    {"start": [2338.9, 2553.6], "end": [2531.9, 2555.1], "note": "auto: south, stair hall"},
+    {"start": [2964.9, 2558.6], "end": [3145.9, 2560], "note": "auto: south, SE bedroom"},
+    {"start": [875, 1730.8], "end": [1058, 1732.4], "note": "auto: left wing north, 3-4 1/2 onto roof"},
+    {"start": [1768, 1738.3], "end": [1951, 1739.8], "note": "auto: left wing north, 3-4 3/4 onto roof"},
+    {"start": [2448, 943.9], "end": [2619, 945.2], "note": "auto: north, small bedroom"},
+    {"start": [2951, 947.8], "end": [3137, 949.2], "note": "auto: north, NE bedroom"}
+  ]
+}
