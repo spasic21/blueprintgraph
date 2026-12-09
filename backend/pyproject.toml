@@ -1,19 +1,18 @@
 [project]
 name = "blueprintgraph"
 version = "0.1.0"
-description = "Add your description here"
+description = "Turn scanned floor plans into walls, windows, doors, rooms and a room graph"
 requires-python = ">=3.12"
 dependencies = [
     "numpy>=2.5.3",
+    "opencv-python-headless>=5.0.0.93",
     "pydantic>=2.13.5",
-    "pytest>=9.1.1",
-    "ruff>=0.16.8",
 ]
 
-[project.optional-dependencies]
-cv = [
-    "numpy>=2.5.3",
-    "opencv-python-headless>=5.0.0.93",
+[dependency-groups]
+dev = [
+    "pytest>=9.1.1",
+    "ruff>=0.16.8",
 ]
 
 [build-system]
@@ -23,9 +22,6 @@ build-backend = "uv_build"
 [tool.pytest.ini_options]
 testpaths = ["tests"]
 pythonpath = ["src"]
-filterwarnings = [
-    "ignore::DeprecationWarning:starlette.*",
-]
 
 [tool.ruff]
 line-length = 128

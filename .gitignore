@@ -19,7 +19,7 @@ wheels/
 .coverage
 htmlcov/
 
-# Environment variables (config.py reads BPG_* settings from .env)
+# Environment variables
 .env
 .env.*
 !.env.example

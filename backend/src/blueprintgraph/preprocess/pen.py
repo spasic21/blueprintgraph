@@ -1,4 +1,4 @@
-"""Measure the drawing's pen width, so thresholds can scale witht eh drawing."""
+"""Measure the drawing's pen width, so thresholds can scale with the drawing."""
 
 import cv2
 import numpy as np
@@ -8,9 +8,10 @@ def pen_width_px(binary: np.ndarray) -> float:
     """Typical stroke width in pixels, for an ink-as-white binary image.
 
     The distance transform gives each ink pixel its distance to the nearest
-    paper pixel. Along the center of a storke that distance peaks at half the
+    paper pixel. Along the center of a stroke that distance peaks at half the
     stroke's width, so twice the median of those peaks is the typical width.
-    Using the median keeps the result stable when thick walls and solid fills are mixed in with thin lines.
+    Using the median keeps the result stable when thick walls and solid fills
+    are mixed in with thin lines.
     """
 
     ink = (binary > 0).astype(np.uint8)

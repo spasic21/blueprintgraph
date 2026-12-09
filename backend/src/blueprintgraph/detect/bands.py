@@ -61,9 +61,9 @@ def detect_walls_from_bands(
             cleaning is needed: thick_ink() does its own, pen-relative cleaning.
         dpi: resolution of the source image.
         settings: the shortest wall, the thickest wall and the minimum
-            length / thickness. The kernels used are at least 1.5 times
-            max_thickness_mm, so walls shorter than that may be lost: see the
-            comment in the body.
+            length / thickness. The kernels used are at least
+            kernel_thicknesses x max_thickness_mm long, so walls shorter than
+            that may be lost: see the comment in the body.
         thick: thick_ink(binary), if already computed. Computed here if not given.
     """
 
@@ -75,7 +75,7 @@ def detect_walls_from_bands(
     # The line kernels must be longer than the thickest wall. Otherwise a thick
     # vertical wall survives the horizontal opening (and vice versa), and joins
     # the horizontal walls into one frame-shaped band with no meaningful centerline.
-    kernel_mm = max(settings.min_length_mm, 1.5 * settings.max_thickness_mm)
+    kernel_mm = max(settings.min_length_mm, settings.kernel_thicknesses * settings.max_thickness_mm)
     horizontal, vertical = orientation_masks(thick, dpi, kernel_mm)
 
     walls: list[Wall] = []

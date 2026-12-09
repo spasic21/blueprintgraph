@@ -1,6 +1,6 @@
 """Make walls meet: snap their ends to the walls they run into, and list the junctions.
 
-Walls come out of detection as separate segments. EAch one stops at the outer
+Walls come out of detection as separate segments. Each one stops at the outer
 face of the wall it meets, half a wall thickness past that wall's centerline,
 so no two walls share a point. Rooms and the routing graph need walls that
 connect. snap_walls() moves each end onto the centerline of the wall it meets,
@@ -39,10 +39,10 @@ def snap_walls(walls: list[Wall], settings: JunctionSettings = JunctionSettings(
     wall from the end, and no more than 'reach' thicknesses of this wall past
     the other wall's own ends (so two walls forming a corner can both reach
     it). The nearest such crossing becomes the wall's new end. The end only
-    slides along the wall's onw line, so the wall keeps its direction.
+    slides along the wall's own line, so the wall keeps its direction.
 
     Ends with no wall in reach are left alone: those are door jambs and free
-    ends. All moves are worked out from the wlals as given, then applied, so
+    ends. All moves are worked out from the walls as given, then applied, so
     the result does not depend on the order of the list. Walls keep their ids.
     """
 

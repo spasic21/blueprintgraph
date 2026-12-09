@@ -4,7 +4,7 @@ Walls from detect_walls_from_bands() break wherever the drawing's wall band is
 interrupted. Some breaks are doors and must stay open; others are windows, which
 a wall should run through. A window's glass and sill lines run along the wall
 across the whole gap, while a doorway is empty apart from the door leaf and the
-end of its swing arc. That difference is what bridge_windows() meausres.
+end of its swing arc. That difference is what bridge_windows() measures.
 """
 
 import math
@@ -76,7 +76,7 @@ def _stretches(mask: np.ndarray) -> list[tuple[int, int]]:
 
 
 def parallel_lines(ink: np.ndarray, settings: WindowSettings = WindowSettings()) -> int:
-    """How many separate straight lines run the length of a straighted strip.
+    """How many separate straight lines run the length of a straightened strip.
 
     Works on each row's coverage (the fraction of the strip's length it inks).
     A line is a row reaching 'line_coverage'; the next line only counts after
@@ -110,8 +110,8 @@ def find_inline_windows(
 
     Some drawings show a window as glass lines running inside the wall band,
     with no break in the wall, so bridge_windows() never sees a gap. Each wall
-    is checked on a strip sampled along it (0.75 of its thickness either side,
-    so both face lines are inside):
+    is checked on a strip sampled along it (`strip_thicknesses` of its
+    thickness either side, so both face lines are inside):
 
     1. Candidates. Keep only ink that runs along the wall for `min_run_mm`
        (an opening with a 1 x run kernel): hatching, ticks, jambs and crossing
@@ -146,7 +146,7 @@ def find_inline_windows(
         if t.size < min_width:
             continue
 
-        ink = sample_strip(binary, t, across, 0.75 * wall.thickness_px, axes)
+        ink = sample_strip(binary, t, across, settings.strip_thicknesses * wall.thickness_px, axes)
         runs = cv2.morphologyEx(ink.astype(np.uint8), cv2.MORPH_OPEN, np.ones((1, min_run), np.uint8)) > 0
 
         counts = _bands_per_column(runs)
@@ -273,7 +273,7 @@ def bridge_windows(
             gap = low - reach
 
             # Sample a little beyond the faces: sills often sit on the outer face line.
-            half = 0.75 * max(w.thickness_px for w in (*current, wall))
+            half = settings.strip_thicknesses * max(w.thickness_px for w in (*current, wall))
 
             is_window = 0 < gap <= max_gap and (
                 gap_coverage(binary, reach, low, seed_across, half, axes, settings) >= settings.min_coverage

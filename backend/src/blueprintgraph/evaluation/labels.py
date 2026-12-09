@@ -54,7 +54,7 @@ class PlanLabels(BaseModel):
 
 
 def load_labels(path: Path) -> PlanLabels:
-    """Read a validate a label file."""
+    """Read and validate a label file."""
 
     return PlanLabels.model_validate_json(path.read_text(encoding="utf-8"))
 
@@ -66,6 +66,11 @@ def save_labels(labels: PlanLabels, path: Path) -> None:
         return int(value) if float(value).is_integer() else value
 
     def rows(items: Sequence[SegmentLabel]) -> str:
+        """A JSON list with one entry per line."""
+
+        if not items:
+            return "[]"
+
         lines = []
 
         for item in items:
@@ -79,18 +84,15 @@ def save_labels(labels: PlanLabels, path: Path) -> None:
 
             lines.append("    " + json.dumps(entry))
 
-        return ",\n".join(lines)
+        return "[\n" + ",\n".join(lines) + "\n  ]"
 
-    text = (
-        "{\n"
-        f'  "image": {json.dumps(labels.image)},\n'
-        f'  "dpi": {compact(labels.dpi)}, \n'
-        '   "walls": [\n' + rows(labels.walls) + "\n  ]"
-    )
+    fields = [
+        f'  "image": {json.dumps(labels.image)}',
+        f'  "dpi": {compact(labels.dpi)}',
+        f'  "walls": {rows(labels.walls)}',
+    ]
 
     if labels.windows:
-        text += ',\n   "windows": [\n' + rows(labels.windows) + "\n  ]"
+        fields.append(f'  "windows": {rows(labels.windows)}')
 
-    text += "\n}\n"
-
-    path.write_text(text, encoding="utf-8")
+    path.write_text("{\n" + ",\n".join(fields) + "\n}\n", encoding="utf-8")
