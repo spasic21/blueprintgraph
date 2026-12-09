@@ -15,6 +15,7 @@ import numpy as np
 from blueprintgraph.detect.strip import sample_strip
 from blueprintgraph.geometry import Axes, angle_degrees, angle_difference, length, span
 from blueprintgraph.models import Opening, OpeningKind, Wall
+from blueprintgraph.settings import WindowSettings
 from blueprintgraph.units import mm_to_px
 
 
@@ -25,12 +26,12 @@ def gap_coverage(
     across: float,
     half_width: float,
     axes: Axes,
-    end_margin: float = 0.1,
+    settings: WindowSettings = WindowSettings(),
 ) -> float:
     """How completely the best single line along the gap spans it, from 0 to 1.
 
     Samples the strip 'half_width' either side of the wall's centerline, from
-    'along_from' to 'along_to' along the wall, ignoring 'end_margin' of the gap at
+    'along_from' to 'along_to' along the wall, ignoring 'settings.end_margin' of the gap at
     each end where jamb lines sit. For each row of the strip (a line parallel to
     the wall), measures the fraction of the gap that row's ink covers, and
     returns the best row. A window's sill or glass line spans the gap, so it
@@ -43,7 +44,8 @@ def gap_coverage(
     if gap <= 0:
         return 0.0
 
-    t = np.arange(along_from + end_margin * gap, along_to - end_margin * gap, 1.0)
+    margin = settings.end_margin * gap
+    t = np.arange(along_from + margin, along_to - margin, 1.0)
 
     if t.size == 0:
         return 0.0
@@ -73,14 +75,14 @@ def _stretches(mask: np.ndarray) -> list[tuple[int, int]]:
     return [(int(a), int(b)) for a, b in zip(edges[::2], edges[1::2], strict=True)]
 
 
-def parallel_lines(ink: np.ndarray, line: float = 0.8, gap: float = 0.3) -> int:
+def parallel_lines(ink: np.ndarray, settings: WindowSettings = WindowSettings()) -> int:
     """How many separate straight lines run the length of a straighted strip.
 
     Works on each row's coverage (the fraction of the strip's length it inks).
-    A line is a row reaching 'line'; the next line only counts after coverage
-    has dropped to 'gap' or below, i.e. after clear paper between them. Ruled
+    A line is a row reaching 'line_coverage'; the next line only counts after
+    coverage has dropped to 'clear_gap' or below, i.e. after clear paper between them. Ruled
     glass and face lines reach near 1 with white between them. Hatching fills
-    the wall's interior partly in every row, so it never reaches 'line' and
+    the wall's interior partly in every row, so it never reaches a line and
     never leaves a clear gap: a hatched wall reads only its faces.
     """
 
@@ -88,10 +90,10 @@ def parallel_lines(ink: np.ndarray, line: float = 0.8, gap: float = 0.3) -> int:
     ready = True
 
     for coverage in ink.mean(axis=1):
-        if ready and coverage >= line:
+        if ready and coverage >= settings.line_coverage:
             count += 1
             ready = False
-        elif coverage <= gap:
+        elif coverage <= settings.clear_gap:
             ready = True
 
     return count
@@ -102,9 +104,7 @@ def find_inline_windows(
     binary: np.ndarray,
     dpi: float,
     known: list[Opening] | None = None,
-    min_lines: int = 3,
-    min_run_mm: float = 3.0,
-    min_width_mm: float = 5.0,
+    settings: WindowSettings = WindowSettings(),
 ) -> list[Opening]:
     """Find windows drawn inside an unbroken wall, as glass lines between its faces.
 
@@ -132,8 +132,9 @@ def find_inline_windows(
     also contain glass lines) are skipped, so nothing is found twice.
     """
 
-    min_run = mm_to_px(min_run_mm, dpi)
-    min_width = mm_to_px(min_width_mm, dpi)
+    min_lines = settings.min_lines
+    min_run = mm_to_px(settings.min_run_mm, dpi)
+    min_width = mm_to_px(settings.min_width_mm, dpi)
     known = known or []
     found: list[Opening] = []
 
@@ -156,11 +157,11 @@ def find_inline_windows(
         loose = np.convolve(loose, np.ones(min_run) / min_run, mode="same")
 
         # Close dips narrower than a window (a tick mark of jamb breaking a glass line).
-        mask = (counts >= min_lines) & _differs(counts, loose)
+        mask = (counts >= min_lines) & _differs(counts, loose, settings)
         mask = cv2.morphologyEx(mask.astype(np.uint8)[np.newaxis, :], cv2.MORPH_CLOSE, np.ones((1, min_width), np.uint8))[0] > 0
 
         for a, b in _stretches(mask):
-            if b - a < min_width or parallel_lines(ink[:, a:b]) < min_lines:
+            if b - a < min_width or parallel_lines(ink[:, a:b], settings) < min_lines:
                 continue
 
             low, high = float(t[a]), float(t[b - 1]) + 1.0
@@ -182,21 +183,19 @@ def find_inline_windows(
     return found
 
 
-def _differs(
-    counts: np.ndarray, loose: np.ndarray, extra_lines: int = 2, min_hatch: float = 0.05, hatch_drop: float = 0.5
-) -> np.ndarray:
+def _differs(counts: np.ndarray, loose: np.ndarray, settings: WindowSettings) -> np.ndarray:
     """Which columns of a wall look different from the wall as a whole.
 
     'counts' is the number of lines per column along the wall, 'loose' the
-    share of each column inked by short marks (hatchling). A column differs
+    share of each column inked by short marks (hatching). A column differs
     when it has 'extra_lines' more lines than the wall's median (glass lines
     added), or when the wall is hatched (median loose share at least
     'min_hatch') and the column holds at most 'hatch_drop' of that (hatch stops).
     """
 
-    added = counts >= np.median(counts) + extra_lines
+    added = counts >= np.median(counts) + settings.extra_lines
     wall_hatch = float(np.median(loose))
-    unhatched = (loose <= hatch_drop * wall_hatch) if wall_hatch >= min_hatch else False
+    unhatched = (loose <= settings.hatch_drop * wall_hatch) if wall_hatch >= settings.min_hatch else False
 
     return added | unhatched
 
@@ -221,13 +220,11 @@ def bridge_windows(
     walls: list[Wall],
     binary: np.ndarray,
     dpi: float,
-    max_gap_mm: float = 30.0,
-    min_coverage: float = 0.8,
-    angle_tolerance: float = 2.0,
+    settings: WindowSettings = WindowSettings(),
 ) -> tuple[list[Wall], list[Opening]]:
     """Join wall pieces separated by windows, and record each window as an Opening.
 
-    Two pieces are candidates when they are parallel within `angle_tolerance`
+    Two pieces are candidates when they are parallel within `angle_tolerance_degrees`
     degrees, their centrelines are within half a wall thickness of each other,
     and the gap between them is at most `max_gap_mm` on paper. A candidate gap
     is a window when a single line along the wall spans at least `min_coverage`
@@ -237,7 +234,7 @@ def bridge_windows(
     Returns the walls, with bridged pieces merged, and the windows found.
     """
 
-    max_gap = mm_to_px(max_gap_mm, dpi)
+    max_gap = mm_to_px(settings.max_gap_mm, dpi)
     remaining = sorted(walls, key=lambda w: length(w.start, w.end), reverse=True)
     merged: list[Wall] = []
     windows: list[Opening] = []
@@ -252,7 +249,7 @@ def bridge_windows(
         line = [seed]
 
         for wall in list(remaining):
-            if angle_difference(seed_angle, angle_degrees(wall.start, wall.end)) > angle_tolerance:
+            if angle_difference(seed_angle, angle_degrees(wall.start, wall.end)) > settings.angle_tolerance_degrees:
                 continue
 
             _, _, across = span(wall, axes)
@@ -275,10 +272,12 @@ def bridge_windows(
             # piece lying within a longer one would otherwise move the gap back inside it.
             gap = low - reach
 
-            # Sample a little beyond the faces: sills often sit on teh outer face line.
+            # Sample a little beyond the faces: sills often sit on the outer face line.
             half = 0.75 * max(w.thickness_px for w in (*current, wall))
 
-            is_window = 0 < gap <= max_gap and (gap_coverage(binary, reach, low, seed_across, half, axes) >= min_coverage)
+            is_window = 0 < gap <= max_gap and (
+                gap_coverage(binary, reach, low, seed_across, half, axes, settings) >= settings.min_coverage
+            )
 
             if is_window or gap <= 0:
                 if is_window:

@@ -11,6 +11,7 @@ import numpy as np
 
 from blueprintgraph.detect.masks import orientation_masks, thick_ink
 from blueprintgraph.models import Point, Wall
+from blueprintgraph.settings import WallSettings
 from blueprintgraph.units import mm_to_px
 
 
@@ -50,9 +51,7 @@ def _band_to_wall(labels: np.ndarray, index: int, stats: np.ndarray, horizontal:
 def detect_walls_from_bands(
     binary: np.ndarray,
     dpi: float,
-    min_length_mm: float = 5.0,
-    max_thickness_mm: float = 6.5,
-    min_aspect: float = 2.5,
+    settings: WallSettings = WallSettings(),
     thick: np.ndarray | None = None,
 ) -> BandDetection:
     """Find walls as thick horizontal and vertical bands of ink.
@@ -61,25 +60,22 @@ def detect_walls_from_bands(
         binary: ink-as-white binary image, as produced by binarize(). No other
             cleaning is needed: thick_ink() does its own, pen-relative cleaning.
         dpi: resolution of the source image.
-        min_length_mm: shortest wall, on paper. The kernels used are at least
-            1.5 times max_thickness_mm, so short walls may be lost: see the
+        settings: the shortest wall, the thickest wall and the minimum
+            length / thickness. The kernels used are at least 1.5 times
+            max_thickness_mm, so walls shorter than that may be lost: see the
             comment in the body.
-        max_thickness_mm: thickest wall, on paper. Bands thicker than this are
-            dropped, and it sets the minimum kernel length.
-        min_aspect: minimum length divided by thickness. Walls are long and
-            thin; chimneys, columns and filled symbols are boxy.
         thick: thick_ink(binary), if already computed. Computed here if not given.
     """
 
     if thick is None:
         thick = thick_ink(binary)
 
-    max_thickness = mm_to_px(max_thickness_mm, dpi)
+    max_thickness = mm_to_px(settings.max_thickness_mm, dpi)
 
     # The line kernels must be longer than the thickest wall. Otherwise a thick
-    # vertical wall survives the horizontalopening (and vice versa), and joins
+    # vertical wall survives the horizontal opening (and vice versa), and joins
     # the horizontal walls into one frame-shaped band with no meaningful centerline.
-    kernel_mm = max(min_length_mm, 1.5 * max_thickness_mm)
+    kernel_mm = max(settings.min_length_mm, 1.5 * settings.max_thickness_mm)
     horizontal, vertical = orientation_masks(thick, dpi, kernel_mm)
 
     walls: list[Wall] = []
@@ -90,7 +86,7 @@ def detect_walls_from_bands(
         for index in range(1, count):  # label 0 is the background
             wall, aspect = _band_to_wall(labels, index, stats, is_horizontal)
 
-            if wall.thickness_px <= max_thickness and aspect >= min_aspect:
+            if wall.thickness_px <= max_thickness and aspect >= settings.min_aspect:
                 walls.append(wall)
 
     return BandDetection(thick=thick, horizontal=horizontal, vertical=vertical, walls=walls)

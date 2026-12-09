@@ -1,6 +1,6 @@
 """Find doorways: the gaps that walls leave open.
 
-AFter bridge_windows() and snap_walls(), a wall end that touches nothing is
+After bridge_windows() and snap_walls(), a wall end that touches nothing is
 usually one side of a doorway. A doorway is the open stretch from such an end
 to whatever lies straight ahead of it: the facing end of the next piece of the
 same wall, or the side of another wall.
@@ -11,6 +11,7 @@ import math
 from blueprintgraph.detect.junctions import Junction
 from blueprintgraph.geometry import beyond, crossing, direction, distance
 from blueprintgraph.models import Opening, OpeningKind, Point, Wall
+from blueprintgraph.settings import DoorSettings
 from blueprintgraph.units import mm_to_px
 
 
@@ -32,7 +33,7 @@ def _free_wall_ends(
 
 
 def find_doorways(
-    walls: list[Wall], junctions: list[Junction], dpi: float, max_width_mm: float = 40.0, angle_tolerance: float = 10.0
+    walls: list[Wall], junctions: list[Junction], dpi: float, settings: DoorSettings = DoorSettings()
 ) -> list[Opening]:
     """Find the doorways between walls, as Openings of kind DOOR.
 
@@ -51,8 +52,8 @@ def find_doorways(
     open archway is not decided here; all are recorded as DOOR.
     """
 
-    max_width = mm_to_px(max_width_mm, dpi)
-    parallel = math.cos(math.radians(angle_tolerance))
+    max_width = mm_to_px(settings.max_width_mm, dpi)
+    parallel = math.cos(math.radians(settings.angle_tolerance_degrees))
     ends = _free_wall_ends(walls, junctions)
     used: set[int] = set()
     doors: list[Opening] = []

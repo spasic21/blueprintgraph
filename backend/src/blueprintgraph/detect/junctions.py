@@ -13,6 +13,7 @@ from uuid import UUID
 
 from blueprintgraph.geometry import beyond, crossing, distance, distance_to_wall
 from blueprintgraph.models import Point, Wall
+from blueprintgraph.settings import JunctionSettings
 
 
 class JunctionKind(StrEnum):
@@ -30,21 +31,22 @@ class Junction:
     kind: JunctionKind
 
 
-def snap_walls(walls: list[Wall], reach: float = 1.0) -> list[Wall]:
+def snap_walls(walls: list[Wall], settings: JunctionSettings = JunctionSettings()) -> list[Wall]:
     """Move each wall end onto the centerline of the wall it meets.
 
     For every end of every wall, looks for another wall whose centerline
     crosses this wall's line close by: within 'reach' thicknesses of the other
-    wall from the end, and no more than 'reach' thiknesses of this wall past
+    wall from the end, and no more than 'reach' thicknesses of this wall past
     the other wall's own ends (so two walls forming a corner can both reach
     it). The nearest such crossing becomes the wall's new end. The end only
     slides along the wall's onw line, so the wall keeps its direction.
 
-    Ends with now wall in reach are left alone: those are door jambs and free
+    Ends with no wall in reach are left alone: those are door jambs and free
     ends. All moves are worked out from the wlals as given, then applied, so
     the result does not depend on the order of the list. Walls keep their ids.
     """
 
+    reach = settings.reach
     snapped: list[Wall] = []
 
     for wall in walls:

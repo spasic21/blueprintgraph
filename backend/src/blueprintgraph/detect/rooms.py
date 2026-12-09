@@ -13,6 +13,7 @@ import numpy as np
 
 from blueprintgraph.geometry import direction, opening_ends
 from blueprintgraph.models import OUTSIDE, Opening, Point, Room, Wall, opening_wall, walls_by_id
+from blueprintgraph.settings import RoomSettings
 from blueprintgraph.units import mm2_to_px, mm_to_px
 
 
@@ -58,8 +59,7 @@ def find_rooms(
     doors: list[Opening],
     shape: tuple[int, int],
     dpi: float,
-    min_area_mm2: float = 30.0,
-    simplify_mm: float = 0.5,
+    settings: RoomSettings = RoomSettings(),
 ) -> tuple[list[Room], list[Opening]]:
     """Find the rooms that walls and doorways enclose, and link each doorway to its rooms.
 
@@ -78,8 +78,8 @@ def find_rooms(
     """
 
     labels, stats, outside = floor_patches(walls, doors, shape)
-    min_area = mm2_to_px(min_area_mm2, dpi)
-    epsilon = max(1.0, mm_to_px(simplify_mm, dpi))
+    min_area = mm2_to_px(settings.min_area_mm2, dpi)
+    epsilon = max(1.0, mm_to_px(settings.simplify_mm, dpi))
     rooms: list[Room] = []
     room_of: dict[int, UUID] = {}
 
@@ -116,11 +116,11 @@ def find_rooms(
 
     by_id = walls_by_id(walls)
 
-    return rooms, [_link(door, opening_wall(door, by_id), labels, room_of, outside) for door in doors]
+    return rooms, [_link(door, opening_wall(door, by_id), labels, room_of, outside, settings.link_reach) for door in doors]
 
 
 def _link(
-    door: Opening, wall: Wall, labels: np.ndarray, room_of: dict[int, UUID], outside: set[int], max_reach: float = 3.0
+    door: Opening, wall: Wall, labels: np.ndarray, room_of: dict[int, UUID], outside: set[int], max_reach: float
 ) -> Opening:
     """Set 'connects' on a doorway from what lies on its two sides.
 
