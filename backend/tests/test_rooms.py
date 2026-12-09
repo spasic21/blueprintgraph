@@ -2,8 +2,8 @@ from uuid import UUID, uuid4
 
 import pytest
 
-from blueprintgraph.detect.rooms import OUTSIDE, find_rooms, reachable, room_graph
-from blueprintgraph.models import Opening, OpeningKind, Point, Wall
+from blueprintgraph.detect.rooms import find_rooms, reachable, room_graph
+from blueprintgraph.models import OUTSIDE, Opening, OpeningKind, Point, Wall
 
 SHAPE = (400, 600)  # rows, columns
 

@@ -10,7 +10,7 @@ from typing import Self
 
 from pydantic import BaseModel, Field, model_validator
 
-from blueprintgraph.detect.geometry import Segment
+from blueprintgraph.geometry import Segment
 from blueprintgraph.models import Point
 
 Coordinate = tuple[float, float]

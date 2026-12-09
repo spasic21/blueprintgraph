@@ -1,12 +1,27 @@
-import math
+"""Plane geometry for points, segments and walls, shared by every stage.
 
-from blueprintgraph.models import Point, Wall
+Pure Python: no OpenCV or NumPy, so the models, export and evaluation code can
+use it without the detection dependencies.
+
+Two kinds of direction are used, and they are not interchangeable:
+- Axes.of() gives a line's orientation, normalized to [0, 180) degrees, so a
+  segment and its reverse share the same axes. Use it to compare lines.
+- direction() gives the unit vector from a segment's start to its end. Use it
+  when which end is which matters (an opening along its wall, a free end).
+"""
+
+from __future__ import annotations
+
+import math
+from typing import NamedTuple
+
+from blueprintgraph.models import Opening, Point, Wall
 
 Segment = tuple[Point, Point]
 
 
 def angle_degrees(start: Point, end: Point) -> float:
-    """Orientation of a segment, noramalized to [0, 180) degrees."""
+    """Orientation of a segment, normalized to [0, 180) degrees."""
 
     dx = end.x - start.x
     dy = end.y - start.y
@@ -39,10 +54,122 @@ def perpendicular_offset(start: Point, end: Point) -> float:
     return -mid_x * math.sin(theta) + mid_y * math.cos(theta)
 
 
-def _project(p: Point, ux: float, uy: float) -> float:
-    """Coordinate of `p` along the unit vector (ux, uy): the dot product."""
+def distance(a: Point, b: Point) -> float:
+    """Euclidean distance between two points."""
 
-    return p.x * ux + p.y * uy
+    return math.hypot(a.x - b.x, a.y - b.y)
+
+
+def direction(start: Point, end: Point) -> tuple[float, float]:
+    """Unit vector pointing from 'start' to 'end'."""
+
+    span = math.hypot(end.x - start.x, end.y - start.y)
+
+    return (end.x - start.x) / span, (end.y - start.y) / span
+
+
+class Axes(NamedTuple):
+    """Unit vectors along a line (dx, dy) and across it (nx, ny).
+
+    Positions are measured as 'along' (t) and 'across' (s) coordinates, so a
+    line parallel to the axes has one 'across' value however it is tilted.
+    """
+
+    dx: float
+    dy: float
+    nx: float
+    ny: float
+
+    @classmethod
+    def of(cls, start: Point, end: Point) -> Axes:
+        """Axes for the line through two points, oriented by angle_degrees()."""
+
+        theta = math.radians(angle_degrees(start, end))
+        dx, dy = math.cos(theta), math.sin(theta)
+
+        return cls(dx, dy, -dy, dx)
+
+    @classmethod
+    def of_wall(cls, wall: Wall) -> Axes:
+        return cls.of(wall.start, wall.end)
+
+    def along(self, p: Point) -> float:
+        """Coordinate of 'p' along the line: the dot product with (dx, dy)."""
+
+        return p.x * self.dx + p.y * self.dy
+
+    def across(self, p: Point) -> float:
+        """Coordinate of 'p' across the line: the dot product with (nx, ny)."""
+
+        return p.x * self.nx + p.y * self.ny
+
+    def point(self, t: float, s: float) -> Point:
+        """The point 't' along and 's' across."""
+
+        return Point(x=t * self.dx + s * self.nx, y=t * self.dy + s * self.ny)
+
+
+def span(wall: Wall, axes: Axes) -> tuple[float, float, float]:
+    """A wall's extent along 'axes' (low, high) and its centerline's offset across them."""
+
+    a = axes.along(wall.start)
+    b = axes.along(wall.end)
+    across = ((wall.start.x + wall.end.x) * axes.nx + (wall.start.y + wall.end.y) * axes.ny) / 2
+
+    return min(a, b), max(a, b), across
+
+
+def crossing(a: Wall, b: Wall, min_angle: float = 20.0) -> Point | None:
+    """Where the centerlines of two walls cross, extended as far as needed.
+
+    Returns None when the walls are within 'min_angle' degrees of parallel:
+    their lines meet far away or not at all, and joining pieces of the same
+    line is bridge_windows()'s job.
+    """
+
+    ax, ay = a.end.x - a.start.x, a.end.y - a.start.y
+    bx, by = b.end.x - b.start.x, b.end.y - b.start.y
+    cross = ax * by - ay * bx
+
+    if abs(cross) < math.sin(math.radians(min_angle)) * math.hypot(ax, ay) * math.hypot(bx, by):
+        return None
+
+    t = ((b.start.x - a.start.x) * by - (b.start.y - a.start.y) * bx) / cross
+
+    return Point(x=a.start.x + t * ax, y=a.start.y + t * ay)
+
+
+def beyond(wall: Wall, p: Point) -> float:
+    """How far 'p' lies past either end of a wall, measured along it (0 if alongside it)."""
+
+    dx, dy = wall.end.x - wall.start.x, wall.end.y - wall.start.y
+    span = math.hypot(dx, dy)
+    along = ((p.x - wall.start.x) * dx + (p.y - wall.start.y) * dy) / span
+
+    return max(-along, 0.0, along - span)
+
+
+def distance_to_wall(p: Point, wall: Wall) -> float:
+    """Distance from a point to a wall's centerline segment."""
+
+    dx, dy = wall.end.x - wall.start.x, wall.end.y - wall.start.y
+    span2 = dx * dx + dy * dy
+    t = ((p.x - wall.start.x) * dx + (p.y - wall.start.y) * dy) / span2
+    t = min(max(t, 0.0), 1.0)
+
+    return math.hypot(p.x - (wall.start.x + t * dx), p.y - (wall.start.y + t * dy))
+
+
+def opening_ends(opening: Opening, wall: Wall) -> tuple[Point, Point]:
+    """The two ends of a door or window: 'width_px' long, centered on its position, along 'wall'."""
+
+    ux, uy = direction(wall.start, wall.end)
+    half = opening.width_px / 2
+
+    return (
+        Point(x=opening.position.x - half * ux, y=opening.position.y - half * uy),
+        Point(x=opening.position.x + half * ux, y=opening.position.y + half * uy),
+    )
 
 
 def _same_line(
@@ -111,17 +238,16 @@ def merge_collinear(group: list[Segment], max_gap: float) -> list[Segment]:
         return []
 
     anchor = max(group, key=lambda s: length(*s))
-    theta = math.radians(angle_degrees(*anchor))
-    dx, dy = math.cos(theta), math.sin(theta)
-    nx, ny = -dy, dx  # across the line
+    axes = Axes.of(*anchor)
+    nx, ny = axes.nx, axes.ny
 
     intervals: list[tuple[float, float]] = []
     weighted_s = 0.0
     total_length = 0.0
 
     for start, end in group:
-        t1 = start.x * dx + start.y * dy
-        t2 = end.x * dx + end.y * dy
+        t1 = axes.along(start)
+        t2 = axes.along(end)
         intervals.append((min(t1, t2), max(t1, t2)))
 
         mid_s = ((start.x + end.x) * nx + (start.y + end.y) * ny) / 2
@@ -142,10 +268,7 @@ def merge_collinear(group: list[Segment], max_gap: float) -> list[Segment]:
         else:
             merged.append((low, high))
 
-    def to_point(t: float) -> Point:
-        return Point(x=t * dx + s * nx, y=t * dy + s * ny)
-
-    return [(to_point(low), to_point(high)) for low, high in merged]
+    return [(axes.point(low, s), axes.point(high, s)) for low, high in merged]
 
 
 def pair_walls(
@@ -161,14 +284,9 @@ def pair_walls(
 
     for i, face_a in enumerate(segments):
         angle_a = angle_degrees(*face_a)
-        theta = math.radians(angle_a)
-        dx, dy = math.cos(theta), math.sin(theta)
-        nx, ny = -dy, dx
-
-        a_low, a_high = sorted(
-            (_project(face_a[0], dx, dy), _project(face_a[1], dx, dy)),
-        )
-        s_a = (_project(face_a[0], nx, ny) + _project(face_a[1], nx, ny)) / 2
+        axes = Axes.of(*face_a)
+        a_low, a_high = sorted((axes.along(face_a[0]), axes.along(face_a[1])))
+        s_a = (axes.across(face_a[0]) + axes.across(face_a[1])) / 2
 
         for j in range(i + 1, len(segments)):
             face_b = segments[j]
@@ -176,15 +294,13 @@ def pair_walls(
             if angle_difference(angle_a, angle_degrees(*face_b)) > angle_tolerance:
                 continue
 
-            s_b = (_project(face_b[0], nx, ny) + _project(face_b[1], nx, ny)) / 2
+            s_b = (axes.across(face_b[0]) + axes.across(face_b[1])) / 2
             thickness = abs(s_b - s_a)
 
             if not min_thickness <= thickness <= max_thickness:
                 continue
 
-            b_low, b_high = sorted(
-                (_project(face_b[0], dx, dy), _project(face_b[1], dx, dy)),
-            )
+            b_low, b_high = sorted((axes.along(face_b[0]), axes.along(face_b[1])))
             low, high = max(a_low, b_low), min(a_high, b_high)
             overlap = high - low
             shorter = min(a_high - a_low, b_high - b_low)
@@ -194,8 +310,8 @@ def pair_walls(
 
             s_mid = (s_a + s_b) / 2
             wall = Wall(
-                start=Point(x=low * dx + s_mid * nx, y=low * dy + s_mid * ny),
-                end=Point(x=high * dx + s_mid * nx, y=high * dy + s_mid * ny),
+                start=axes.point(low, s_mid),
+                end=axes.point(high, s_mid),
                 thickness_px=thickness,
                 confidence=min(overlap / shorter, 1.0),
             )
@@ -227,12 +343,9 @@ def suppress_overlapping(
 
     for wall in sorted(walls, key=lambda w: length(w.start, w.end), reverse=True):
         angle = angle_degrees(wall.start, wall.end)
-        theta = math.radians(angle)
-        dx, dy = math.cos(theta), math.sin(theta)
-        nx, ny = -dy, dx
-
-        low, high = sorted((_project(wall.start, dx, dy), _project(wall.end, dx, dy)))
-        s = (_project(wall.start, nx, ny) + _project(wall.end, nx, ny)) / 2
+        axes = Axes.of_wall(wall)
+        low, high = sorted((axes.along(wall.start), axes.along(wall.end)))
+        s = (axes.across(wall.start) + axes.across(wall.end)) / 2
 
         duplicate = False
 
@@ -240,14 +353,12 @@ def suppress_overlapping(
             if angle_difference(angle, angle_degrees(other.start, other.end)) > angle_tolerance:
                 continue
 
-            s_other = (_project(other.start, nx, ny) + _project(other.end, nx, ny)) / 2
+            s_other = (axes.across(other.start) + axes.across(other.end)) / 2
 
             if abs(s_other - s) > max_distance:
                 continue
 
-            o_low, o_high = sorted(
-                (_project(other.start, dx, dy), _project(other.end, dx, dy)),
-            )
+            o_low, o_high = sorted((axes.along(other.start), axes.along(other.end)))
             overlap = min(high, o_high) - max(low, o_low)
             shorter = min(high - low, o_high - o_low)
 

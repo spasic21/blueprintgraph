@@ -1,8 +1,7 @@
 import json
 
-from blueprintgraph.detect.rooms import OUTSIDE
 from blueprintgraph.export.geojson import to_geojson
-from blueprintgraph.models import Floor, FloorPlan, Opening, OpeningKind, Point, Room, Wall
+from blueprintgraph.models import OUTSIDE, Floor, FloorPlan, Opening, OpeningKind, Point, Room, Wall
 
 
 def plan_with(

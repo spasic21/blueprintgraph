@@ -139,6 +139,7 @@ Paths are relative to `backend/`.
 src/blueprintgraph/
     config.py           # Settings (defined, not yet used by the pipeline)
     models.py           # Data models: Point, Wall, Opening, Room, Floor, FloorPlan
+    geometry.py         # Shared geometry: axes along a wall, crossings, distances
     units.py            # Paper millimetres to pixels, via DPI
     pipeline.py         # detect_plan() and to_floor_plan(): every step in order
     preprocess/
@@ -154,7 +155,7 @@ src/blueprintgraph/
         junctions.py    # Snapping wall ends together; corners, tees, crosses
         doors.py        # Doorways between free wall ends
         rooms.py        # Rooms, door-to-room links, the room graph
-        geometry.py     # Shared geometry helpers
+        strip.py        # Sampling the ink in a strip along a wall
         lines.py        # Older detector: Hough line segments
         walls.py        # Older detector: pairing parallel lines into walls
     evaluation/

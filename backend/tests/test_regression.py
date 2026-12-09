@@ -12,9 +12,10 @@ from typing import NamedTuple
 import pytest
 
 from blueprintgraph.detect.junctions import free_ends
-from blueprintgraph.detect.rooms import OUTSIDE, reachable, room_graph
+from blueprintgraph.detect.rooms import reachable, room_graph
 from blueprintgraph.evaluation.labels import load_labels
 from blueprintgraph.evaluation.score import MATCH_TOLERANCE_MM, score_walls, score_windows
+from blueprintgraph.models import OUTSIDE
 from blueprintgraph.pipeline import detect_plan
 from blueprintgraph.preprocess.load import load_grayscale
 from blueprintgraph.units import mm_to_px

@@ -1,10 +1,12 @@
 import math
 from dataclasses import dataclass
 
-from blueprintgraph.detect.geometry import (
+from blueprintgraph.geometry import (
+    Axes,
     Segment,
     angle_degrees,
     angle_difference,
+    direction,
     length,
 )
 from blueprintgraph.models import Opening, Point, Wall
@@ -117,15 +119,8 @@ def _project_onto_label(
     if angle_difference(label_angle, angle_degrees(*detected)) > max_angle:
         return None
 
-    theta = math.radians(label_angle)
-    dx, dy = math.cos(theta), math.sin(theta)
-    nx, ny = -dy, dx
-
-    def along(p: Point) -> float:
-        return p.x * dx + p.y * dy
-
-    def across(p: Point) -> float:
-        return p.x * nx + p.y * ny
+    axes = Axes.of(*label)
+    along, across = axes.along, axes.across
 
     detected_mid = Point(
         x=(detected[0].x + detected[1].x) / 2,
@@ -269,7 +264,7 @@ def score_windows(detected: list[Opening], labels: list[Segment], max_offset: fl
 
         for g, (a, b) in enumerate(labels):
             span = length(a, b)
-            dx, dy = (b.x - a.x) / span, (b.y - a.y) / span
+            dx, dy = direction(a, b)
             along = (p.x - a.x) * dx + (p.y - a.y) * dy
             across = abs((p.x - a.x) * -dy + (p.y - a.y) * dx)
 

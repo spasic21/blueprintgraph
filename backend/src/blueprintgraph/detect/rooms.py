@@ -6,48 +6,14 @@ edge of the image is enclosed: a room. A doorway then joins the two patches on
 either side of it, which gives the room-to-room graph.
 """
 
-import math
-from collections.abc import Mapping
 from uuid import UUID
 
 import cv2
 import numpy as np
 
-from blueprintgraph.models import Opening, Point, Room, Wall
+from blueprintgraph.geometry import direction, opening_ends
+from blueprintgraph.models import OUTSIDE, Opening, Point, Room, Wall, opening_wall, walls_by_id
 from blueprintgraph.units import mm2_to_px, mm_to_px
-
-# Stands for "outside the building" in Opening.connects, for doors that lead out.
-OUTSIDE = UUID(int=0)
-
-
-def walls_by_id(walls: list[Wall]) -> dict[UUID, Wall]:
-    """Index walls by id, so each opening's wall is found without searching the list."""
-
-    return {wall.id: wall for wall in walls}
-
-
-def door_wall(door: Opening, walls: Mapping[UUID, Wall]) -> Wall:
-    """The wall a doorway was found from, which gives the doorway its direction."""
-
-    wall = walls.get(door.wall_id) if door.wall_id is not None else None
-
-    if wall is None:
-        raise ValueError(f"doorway {door.id} does not belong to any of the walls given")
-
-    return wall
-
-
-def door_ends(door: Opening, wall: Wall) -> tuple[Point, Point]:
-    """The two ends of a doorway: 'width_px' long, centered on its position, along 'wall'."""
-
-    span = math.hypot(wall.end.x - wall.start.x, wall.end.y - wall.start.y)
-    ux, uy = (wall.end.x - wall.start.x) / span, (wall.end.y - wall.start.y) / span
-    half = door.width_px / 2
-
-    return (
-        Point(x=door.position.x - half * ux, y=door.position.y - half * uy),
-        Point(x=door.position.x + half * ux, y=door.position.y + half * uy),
-    )
 
 
 def _thickness(wall: Wall) -> int:
@@ -75,8 +41,8 @@ def floor_patches(
         cv2.line(barrier, a, b, 255, _thickness(wall))
 
     for door in doors:
-        wall = door_wall(door, by_id)
-        start, end = door_ends(door, wall)
+        wall = opening_wall(door, by_id)
+        start, end = opening_ends(door, wall)
         a, b = (round(start.x), round(start.y)), (round(end.x), round(end.y))
         cv2.line(barrier, a, b, 255, _thickness(wall))
 
@@ -150,7 +116,7 @@ def find_rooms(
 
     by_id = walls_by_id(walls)
 
-    return rooms, [_link(door, door_wall(door, by_id), labels, room_of, outside) for door in doors]
+    return rooms, [_link(door, opening_wall(door, by_id), labels, room_of, outside) for door in doors]
 
 
 def _link(
@@ -165,8 +131,8 @@ def _link(
     rooms beyond them.
     """
 
-    span = math.hypot(wall.end.x - wall.start.x, wall.end.y - wall.start.y)
-    nx, ny = -(wall.end.y - wall.start.y) / span, (wall.end.x - wall.start.x) / span
+    ux, uy = direction(wall.start, wall.end)
+    nx, ny = -uy, ux  # square to the wall
     height, width = labels.shape
     sides: list[UUID | None] = []
 

@@ -8,7 +8,8 @@ same wall, or the side of another wall.
 
 import math
 
-from blueprintgraph.detect.junctions import Junction, _beyond, _crossing, _distance
+from blueprintgraph.detect.junctions import Junction
+from blueprintgraph.geometry import beyond, crossing, direction, distance
 from blueprintgraph.models import Opening, OpeningKind, Point, Wall
 from blueprintgraph.units import mm_to_px
 
@@ -21,11 +22,10 @@ def _free_wall_ends(
     found = []
 
     for wall in walls:
-        span = _distance(wall.start, wall.end)
-        ux, uy = (wall.end.x - wall.start.x) / span, (wall.end.y - wall.start.y) / span
+        ux, uy = direction(wall.start, wall.end)
 
         for end, sign in ((wall.start, -1.0), (wall.end, 1.0)):
-            if not any(_distance(end, j.point) <= tolerance for j in junctions):
+            if not any(distance(end, j.point) <= tolerance for j in junctions):
                 found.append((wall, end, sign * ux, sign * uy))
 
     return found
@@ -88,9 +88,9 @@ def find_doorways(
             if other is wall:
                 continue
 
-            p = _crossing(wall, other)
+            p = crossing(wall, other)
 
-            if p is None or _beyond(other, p) > wall.thickness_px:
+            if p is None or beyond(other, p) > wall.thickness_px:
                 continue
 
             ahead = (p.x - end.x) * ux + (p.y - end.y) * uy

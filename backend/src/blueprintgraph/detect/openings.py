@@ -12,55 +12,10 @@ import math
 import cv2
 import numpy as np
 
-from blueprintgraph.detect.geometry import angle_degrees, angle_difference, length
-from blueprintgraph.models import Opening, OpeningKind, Point, Wall
+from blueprintgraph.detect.strip import sample_strip
+from blueprintgraph.geometry import Axes, angle_degrees, angle_difference, length, span
+from blueprintgraph.models import Opening, OpeningKind, Wall
 from blueprintgraph.units import mm_to_px
-
-
-def _axes(wall: Wall) -> tuple[float, float, float, float]:
-    """Unit vectors along and across a wall: (dx, dy, nx, ny)"""
-
-    theta = math.radians(angle_degrees(wall.start, wall.end))
-    dx, dy = math.cos(theta), math.sin(theta)
-
-    return dx, dy, -dy, dx
-
-
-def _span(wall: Wall, dx: float, dy: float, nx: float, ny: float) -> tuple[float, float, float]:
-    """A wall's extent along the axis (low, high) and its centerline's offset across it."""
-
-    a = wall.start.x * dx + wall.start.y * dy
-    b = wall.end.x * dx + wall.end.y * dy
-    across = ((wall.start.x + wall.end.x) * nx + (wall.start.y + wall.end.y) * ny) / 2
-
-    return min(a, b), max(a, b), across
-
-
-def _sample_strip(
-    binary: np.ndarray, t: np.ndarray, across: float, half_width: float, axes: tuple[float, float, float, float]
-) -> np.ndarray:
-    """The ink in a strip along a wall, straightened out: rows across, columns along.
-
-    t holds the positions along the wall to sample; the strip covers
-    'half_width' either side of the center line 'across'. Lines parallel to the
-    wall come out as horizontal rows, however the wall is tilted. Pixels
-    outside the image count as paper.
-    """
-    dx, dy, nx, ny = axes
-
-    # Whole-pixel offsets: half-pixel ones would round to every other row and skip lines.
-    rows = np.arange(math.floor(across - half_width), math.ceil(across + half_width) + 1)
-    tt, oo = np.meshgrid(t, rows)  # rows: positions across, columns: positions along
-
-    xs = np.rint(tt * dx + oo * nx).astype(int)
-    ys = np.rint(tt * dy + oo * ny).astype(int)
-    height, width = binary.shape
-    inside = (xs >= 0) & (xs < width) & (ys >= 0) & (ys < height)
-
-    ink = np.zeros(xs.shape, dtype=bool)
-    ink[inside] = binary[ys[inside], xs[inside]] > 0
-
-    return ink
 
 
 def gap_coverage(
@@ -69,7 +24,7 @@ def gap_coverage(
     along_to: float,
     across: float,
     half_width: float,
-    axes: tuple[float, float, float, float],
+    axes: Axes,
     end_margin: float = 0.1,
 ) -> float:
     """How completely the best single line along the gap spans it, from 0 to 1.
@@ -83,28 +38,17 @@ def gap_coverage(
     Each row also counts ink one pixel to either side, to tolerate slight tilt.
     """
 
-    dx, dy, nx, ny = axes
-    span = along_to - along_from
+    gap = along_to - along_from
 
-    if span <= 0:
+    if gap <= 0:
         return 0.0
 
-    t = np.arange(along_from + end_margin * span, along_to - end_margin * span, 1.0)
+    t = np.arange(along_from + end_margin * gap, along_to - end_margin * gap, 1.0)
 
     if t.size == 0:
         return 0.0
 
-    # Whole-pixel offsets: half-pixel ones would round to every other row and skip lines.
-    rows = np.arange(math.floor(across - half_width), math.ceil(across + half_width) + 1)
-    tt, oo = np.meshgrid(t, rows)  # rows: positions across, columns: positions along
-
-    xs = np.rint(tt * dx + oo * nx).astype(int)
-    ys = np.rint(tt * dy + oo * ny).astype(int)
-    height, width = binary.shape
-    inside = (xs >= 0) & (xs < width) & (ys >= 0) & (ys < height)
-
-    ink = np.zeros(xs.shape, dtype=bool)
-    ink[inside] = binary[ys[inside], xs[inside]] > 0
+    ink = sample_strip(binary, t, across, half_width, axes)
     near = ink.copy()
     near[1:] |= ink[:-1]
     near[:-1] |= ink[1:]
@@ -194,14 +138,14 @@ def find_inline_windows(
     found: list[Opening] = []
 
     for wall in walls:
-        dx, dy, nx, ny = axes = _axes(wall)
-        low, high, across = _span(wall, *axes)
+        axes = Axes.of_wall(wall)
+        low, high, across = span(wall, axes)
         t = np.arange(low, high, 1.0)
 
         if t.size < min_width:
             continue
 
-        ink = _sample_strip(binary, t, across, 0.75 * wall.thickness_px, axes)
+        ink = sample_strip(binary, t, across, 0.75 * wall.thickness_px, axes)
         runs = cv2.morphologyEx(ink.astype(np.uint8), cv2.MORPH_OPEN, np.ones((1, min_run), np.uint8)) > 0
 
         counts = _bands_per_column(runs)
@@ -229,7 +173,7 @@ def find_inline_windows(
             found.append(
                 Opening(
                     kind=OpeningKind.WINDOW,
-                    position=Point(x=center * dx + across * nx, y=center * dy + across * ny),
+                    position=axes.point(center, across),
                     width_px=high - low,
                     wall_id=wall.id,
                 )
@@ -260,10 +204,10 @@ def _differs(
 def _overlaps(window: Opening, wall: Wall, low: float, high: float) -> bool:
     """Whether 'window' lies on 'wall' and overlaps the stretch low high along it."""
 
-    dx, dy, nx, ny = axes = _axes(wall)
-    _, _, across = _span(wall, *axes)
-    t = window.position.x * dx + window.position.y * dy
-    s = window.position.x * nx + window.position.y * ny
+    axes = Axes.of_wall(wall)
+    _, _, across = span(wall, axes)
+    t = axes.along(window.position)
+    s = axes.across(window.position)
 
     if abs(s - across) > wall.thickness_px:
         return False
@@ -300,10 +244,9 @@ def bridge_windows(
 
     while remaining:
         seed = remaining.pop(0)
-        axes = _axes(seed)
-        dx, dy, nx, ny = axes
+        axes = Axes.of_wall(seed)
         seed_angle = angle_degrees(seed.start, seed.end)
-        _, _, seed_across = _span(seed, *axes)
+        _, _, seed_across = span(seed, axes)
 
         # Every remaining piece on the same line as the seed, in order along it.
         line = [seed]
@@ -312,21 +255,21 @@ def bridge_windows(
             if angle_difference(seed_angle, angle_degrees(wall.start, wall.end)) > angle_tolerance:
                 continue
 
-            _, _, across = _span(wall, *axes)
+            _, _, across = span(wall, axes)
 
             if abs(across - seed_across) <= max(seed.thickness_px, wall.thickness_px) / 2:
                 line.append(wall)
                 remaining.remove(wall)
 
-        line.sort(key=lambda w: _span(w, *axes)[0])
+        line.sort(key=lambda w: span(w, axes)[0])
 
         # Walk along the line, joining neighbors across window gaps.
         current = [line[0]]
 
-        _, reach, _ = _span(line[0], *axes)  # how far along the line 'current' extends
+        _, reach, _ = span(line[0], axes)  # how far along the line 'current' extends
 
         for wall in line[1:]:
-            low, high, _ = _span(wall, *axes)
+            low, high, _ = span(wall, axes)
 
             # Measure from the furthest end so far, not the last piece's end: a short
             # piece lying within a longer one would otherwise move the gap back inside it.
@@ -343,7 +286,7 @@ def bridge_windows(
                     windows.append(
                         Opening(
                             kind=OpeningKind.WINDOW,
-                            position=Point(x=center * dx + seed_across * nx, y=center * dy + seed_across * ny),
+                            position=axes.point(center, seed_across),
                             width_px=gap,
                         )
                     )
@@ -360,14 +303,13 @@ def bridge_windows(
     return merged, _assign_windows(windows, merged)
 
 
-def _join(pieces: list[Wall], axes: tuple[float, float, float, float]) -> Wall:
+def _join(pieces: list[Wall], axes: Axes) -> Wall:
     """One wall spanning all pieces, with a length-weighted centerline and thickness."""
 
     if len(pieces) == 1:
         return pieces[0]
 
-    dx, dy, nx, ny = axes
-    spans = [_span(w, *axes) for w in pieces]
+    spans = [span(w, axes) for w in pieces]
     weights = [high - low for low, high, _ in spans]
     total = sum(weights) or 1.0
     across = sum(a * w for (_, _, a), w in zip(spans, weights, strict=True)) / total
@@ -376,8 +318,8 @@ def _join(pieces: list[Wall], axes: tuple[float, float, float, float]) -> Wall:
     high = max(s[1] for s in spans)
 
     return Wall(
-        start=Point(x=low * dx + across * nx, y=low * dy + across * ny),
-        end=Point(x=high * dx + across * nx, y=high * dy + across * ny),
+        start=axes.point(low, across),
+        end=axes.point(high, across),
         thickness_px=thickness,
     )
 
@@ -386,10 +328,10 @@ def _assign_windows(windows: list[Opening], walls: list[Wall]) -> list[Opening]:
     """Attach each window to the wall it lies on (nearest centerline)."""
 
     def distance(window: Opening, wall: Wall) -> float:
-        dx, dy, nx, ny = _axes(wall)
-        low, high, across = _span(wall, dx, dy, nx, ny)
-        t = window.position.x * dx + window.position.y * dy
-        s = window.position.x * nx + window.position.y * ny
+        axes = Axes.of_wall(wall)
+        low, high, across = span(wall, axes)
+        t = axes.along(window.position)
+        s = axes.across(window.position)
         outside = max(low - t, 0.0, t - high)
 
         return math.hypot(outside, s - across)

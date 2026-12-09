@@ -1,13 +1,11 @@
 """Draw pipeline results over the source image for visual inspection."""
 
-import math
-
 import cv2
 import numpy as np
 
 from blueprintgraph.detect.junctions import Junction
-from blueprintgraph.detect.rooms import door_ends, door_wall, walls_by_id
-from blueprintgraph.models import Opening, Point, Room, Wall
+from blueprintgraph.geometry import opening_ends
+from blueprintgraph.models import Opening, Point, Room, Wall, opening_wall, walls_by_id
 
 ROOM_TINTS = [
     (255, 200, 150),
@@ -75,7 +73,7 @@ def draw_windows(
 ) -> np.ndarray:
     """Draw each window over its wall, as a stretch of that wall in 'color'"""
 
-    by_id = {wall.id: wall for wall in walls}
+    by_id = walls_by_id(walls)
 
     for window in windows:
         wall = by_id.get(window.wall_id) if window.wall_id else None
@@ -83,19 +81,9 @@ def draw_windows(
         if wall is None:
             continue
 
-        length = math.hypot(wall.end.x - wall.start.x, wall.end.y - wall.start.y) or 1.0
-        dx = (wall.end.x - wall.start.x) / length
-        dy = (wall.end.y - wall.start.y) / length
-        half = window.width_px / 2
-        cx, cy = window.position.x, window.position.y
-
-        cv2.line(
-            canvas,
-            (round(cx - half * dx), round(cy - half * dy)),
-            (round(cx + half * dx), round(cy + half * dy)),
-            color,
-            max(1, round(wall.thickness_px)),
-        )
+        start, end = opening_ends(window, wall)
+        a, b = (round(start.x), round(start.y)), (round(end.x), round(end.y))
+        cv2.line(canvas, a, b, color, max(1, round(wall.thickness_px)))
 
     return canvas
 
@@ -138,8 +126,8 @@ def draw_doors(
     by_id = walls_by_id(walls)
 
     for door in doors:
-        wall = door_wall(door, by_id)
-        start, end = door_ends(door, wall)
+        wall = opening_wall(door, by_id)
+        start, end = opening_ends(door, wall)
         thickness = max(3, round(wall.thickness_px / 2))
         a, b = (round(start.x), round(start.y)), (round(end.x), round(end.y))
         cv2.line(canvas, a, b, color, thickness)
