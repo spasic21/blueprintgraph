@@ -14,7 +14,8 @@ import cv2
 import numpy as np
 
 from blueprintgraph.detect.masks import thick_ink
-from blueprintgraph.detect.openings import _axes, _sample_strip, _span
+from blueprintgraph.detect.strip import sample_strip
+from blueprintgraph.geometry import Axes, span
 from blueprintgraph.models import Wall
 from blueprintgraph.units import mm_to_px
 
@@ -186,14 +187,14 @@ def clear_channel(binary: np.ndarray, wall: Wall, line: float = 0.8) -> float:
     lines, returns 1.
     """
 
-    axes = _axes(wall)
-    low, high, across = _span(wall, *axes)
+    axes = Axes.of_wall(wall)
+    low, high, across = span(wall, axes)
     t = np.arange(low, high, 1.0)
 
     if t.size == 0:
         return 1.0
 
-    rows = _sample_strip(binary, t, across, 0.75 * wall.thickness_px, axes).mean(axis=1)
+    rows = sample_strip(binary, t, across, 0.75 * wall.thickness_px, axes).mean(axis=1)
     lines = np.flatnonzero(rows >= line)
 
     if lines.size < 2 or lines[-1] - lines[0] < 2:

@@ -9,8 +9,8 @@ from collections.abc import Callable
 from typing import Any
 from uuid import UUID
 
-from blueprintgraph.detect.rooms import OUTSIDE, door_ends, walls_by_id
-from blueprintgraph.models import Floor, FloorPlan, Opening, Point, Room, Wall
+from blueprintgraph.geometry import opening_ends
+from blueprintgraph.models import OUTSIDE, Floor, FloorPlan, Opening, Point, Room, Wall, walls_by_id
 
 Coordinate = list[float]
 Place = Callable[[Point], Coordinate]   # turns a model point into a GeoJSON coordinate
@@ -103,7 +103,7 @@ def _opening_feature(opening: Opening, floor: Floor, walls: dict[UUID, Wall], at
     wall = walls.get(opening.wall_id) if opening.wall_id is not None else None
 
     if wall is not None:
-        start, end = door_ends(opening, wall)    # works for any opening on a wall
+        start, end = opening_ends(opening, wall)
         geometry = {"type": "LineString", "coordinates": [at(start), at(end)]}
     else:
         geometry = {"type": "Point", "coordinates": at(opening.position)}

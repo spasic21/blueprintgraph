@@ -1,4 +1,4 @@
-from blueprintgraph.detect.geometry import suppress_overlapping
+from blueprintgraph.geometry import suppress_overlapping
 from blueprintgraph.models import Point, Wall
 
 

@@ -17,7 +17,6 @@ from pathlib import Path
 import cv2
 import numpy as np
 
-from blueprintgraph.detect.geometry import Segment
 from blueprintgraph.detect.walls import detect_walls
 from blueprintgraph.evaluation.labels import PlanLabels, load_labels
 from blueprintgraph.evaluation.score import (
@@ -28,6 +27,7 @@ from blueprintgraph.evaluation.score import (
     score_walls,
     score_windows,
 )
+from blueprintgraph.geometry import Segment
 from blueprintgraph.models import Opening, Point, Wall
 from blueprintgraph.pipeline import detect_plan
 from blueprintgraph.preprocess.binarize import binarize

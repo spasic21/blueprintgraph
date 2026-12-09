@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+from collections.abc import Iterable, Mapping
 from enum import StrEnum
 from typing import Self
 from uuid import UUID, uuid4
@@ -101,6 +102,27 @@ class Opening(Entity):
     @property
     def is_traversable(self) -> bool:
         return self.kind is not OpeningKind.WINDOW
+
+
+# Stands for "outside the building" in Opening.connects, for doors that lead out.
+OUTSIDE = UUID(int=0)
+
+
+def walls_by_id(walls: Iterable[Wall]) -> dict[UUID, Wall]:
+    """Index walls by id, so each opening's wall is found without searching a list."""
+
+    return {wall.id: wall for wall in walls}
+
+
+def opening_wall(opening: Opening, walls: Mapping[UUID, Wall]) -> Wall:
+    """The wall an opening lies on, which gives it its direction."""
+
+    wall = walls.get(opening.wall_id) if opening.wall_id is not None else None
+
+    if wall is None:
+        raise ValueError(f"opening {opening.id} does not belong to any of the walls given")
+
+    return wall
 
 
 class Room(Entity):

@@ -1,7 +1,7 @@
 import pytest
 
-from blueprintgraph.detect.geometry import Segment
 from blueprintgraph.evaluation.score import score_wall_lengths, score_walls, score_windows
+from blueprintgraph.geometry import Segment
 from blueprintgraph.models import Opening, OpeningKind, Point, Wall
 
 

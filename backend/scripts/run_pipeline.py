@@ -29,8 +29,9 @@ from blueprintgraph.debug.overlay import (
     draw_windows,
 )
 from blueprintgraph.detect.junctions import free_ends
-from blueprintgraph.detect.rooms import OUTSIDE, reachable, room_graph
+from blueprintgraph.detect.rooms import reachable, room_graph
 from blueprintgraph.export.geojson import to_geojson
+from blueprintgraph.models import OUTSIDE
 from blueprintgraph.pipeline import detect_plan, to_floor_plan
 from blueprintgraph.preprocess.load import load_grayscale
 

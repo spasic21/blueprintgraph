@@ -3,14 +3,14 @@ from dataclasses import dataclass
 
 import numpy as np
 
-from blueprintgraph.detect.geometry import (
+from blueprintgraph.detect.lines import detect_segments
+from blueprintgraph.geometry import (
     Segment,
     group_collinear,
     merge_collinear,
     pair_walls,
     suppress_overlapping,
 )
-from blueprintgraph.detect.lines import detect_segments
 from blueprintgraph.models import Wall
 from blueprintgraph.units import MM_PER_INCH, mm_to_px
 
