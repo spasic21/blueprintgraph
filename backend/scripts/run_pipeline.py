@@ -8,7 +8,10 @@ Writes to outputs/<image name>/:
     2_thick.png       ink thicker than a pen line: hatching and fill joined into bands
     3_horizontal.png  long horizontal bands
     4_vertical.png    long vertical bands
-    5_walls.png       detected walls drawn over the original
+    5_walls.png       detected walls, windows, stairs and junctions drawn over the original
+    6_rooms.png       rooms, doorways and the room graph drawn over the original
+    plan.json         the result as a FloorPlan
+    plan.geojson      the same as GeoJSON
 """
 
 import json
@@ -17,12 +20,18 @@ from pathlib import Path
 
 import cv2
 
-from blueprintgraph.export.geojson import to_geojson
-from blueprintgraph.pipeline import detect_plan, to_floor_plan
-from blueprintgraph.debug.overlay import draw_doors, draw_junctions, draw_room_graph, draw_rooms, draw_walls, draw_windows
+from blueprintgraph.debug.overlay import (
+    draw_doors,
+    draw_junctions,
+    draw_room_graph,
+    draw_rooms,
+    draw_walls,
+    draw_windows,
+)
 from blueprintgraph.detect.junctions import free_ends
 from blueprintgraph.detect.rooms import OUTSIDE, reachable, room_graph
-from blueprintgraph.pipeline import detect_plan
+from blueprintgraph.export.geojson import to_geojson
+from blueprintgraph.pipeline import detect_plan, to_floor_plan
 from blueprintgraph.preprocess.load import load_grayscale
 from blueprintgraph.preprocess.pen import pen_width_px
 
@@ -64,9 +73,8 @@ def main() -> None:
     picture = draw_rooms(gray, found.rooms)
     picture = draw_windows(draw_walls(picture, found.walls), found.windows, found.walls)
     picture = draw_doors(picture, found.doors, found.walls)
-    draw_room_graph(picture, found.rooms, found.doors, dot)
-
-    cv2.imwrite(str(out_dir / "6_rooms.png"), draw_room_graph(picture, found.rooms, found.doors, dot))
+    picture = draw_room_graph(picture, found.rooms, found.doors, dot)
+    cv2.imwrite(str(out_dir / "6_rooms.png"), picture)
 
     graph = room_graph(found.doors)
     outside = sum(1 for d in found.doors if d.connects and OUTSIDE in d.connects)
@@ -77,10 +85,9 @@ def main() -> None:
 
     plan = to_floor_plan(found, source_uri=str(path), dpi=dpi)
     (out_dir / "plan.json").write_text(plan.model_dump_json(indent=2), encoding="utf-8")
-    
+
     geojson = to_geojson(plan, image_height=gray.shape[0])
     (out_dir / "plan.geojson").write_text(json.dumps(geojson, indent=1), encoding="utf-8")
-
 
     print(f"Wrote {out_dir}/")
 

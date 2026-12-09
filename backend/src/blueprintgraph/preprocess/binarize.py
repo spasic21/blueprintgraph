@@ -19,10 +19,9 @@ class BinarizeMethod(StrEnum):
     ADAPTIVE = "adaptive"
 
 
-"""Adaptive-threshold neighborhood size in pixels, guaranteed odd and >= 3"""
-
-
 def _block_size_px(dpi: float, millimeters: float = 5.0) -> int:
+    """Adaptive-threshold neighborhood size in pixels, guaranteed odd and >= 3."""
+
     size = mm_to_px(millimeters, dpi)
     size = max(size, 3)
 
@@ -32,10 +31,9 @@ def _block_size_px(dpi: float, millimeters: float = 5.0) -> int:
     return size
 
 
-"""Reject inputs OpenCV would reject later with a worse message"""
-
-
 def _validate(image: np.ndarray) -> None:
+    """Reject inputs OpenCV would reject later with a worse message."""
+
     if image.ndim != 2:
         raise ValueError(
             f"Expected a 2D grayscale image, got {image.ndim}D with shape {image.shape}",
@@ -48,15 +46,14 @@ def _validate(image: np.ndarray) -> None:
         raise ValueError("Image is empty")
 
 
-"""Convert a grayscale image to binary with ink as white (255)"""
-
-
 def binarize(
     image: np.ndarray,
     method: BinarizeMethod = BinarizeMethod.OTSU,
     dpi: float = 300.0,
     adaptive_bias: int = 10,
 ) -> np.ndarray:
+    """Convert a grayscale image to binary with ink as white (255)."""
+
     _validate(image)
 
     if method is BinarizeMethod.OTSU:

@@ -5,7 +5,9 @@ from blueprintgraph.export.geojson import to_geojson
 from blueprintgraph.models import Floor, FloorPlan, Opening, OpeningKind, Point, Room, Wall
 
 
-def plan_with(rooms: list[Room] | None = None, walls: list[Wall] | None = None, openings: list[Opening] | None = None) -> FloorPlan:
+def plan_with(
+    rooms: list[Room] | None = None, walls: list[Wall] | None = None, openings: list[Opening] | None = None
+) -> FloorPlan:
     floor = Floor(rooms=rooms or [], walls=walls or [], openings=openings or [])
     return FloorPlan(source_uri="plan.png", dpi=200, floors=[floor])
 

@@ -27,6 +27,9 @@ htmlcov/
 # Generated pipeline results; regenerate with scripts/run_pipeline.py and evaluate.py
 outputs/
 
+# Personal notes, not for the repository
+AUDIT.md
+
 # Editors and OS
 .vscode/
 .idea/
