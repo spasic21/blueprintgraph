@@ -54,6 +54,7 @@ def detect_walls_from_bands(
     min_length_mm: float = 5.0,
     max_thickness_mm: float = 6.5,
     min_aspect: float = 2.5,
+    thick: np.ndarray | None = None,
 ) -> BandDetection:
     """Find walls as thick horizontal and vertical bands of ink.
 
@@ -68,9 +69,12 @@ def detect_walls_from_bands(
             dropped, and it sets the minimum kernel length.
         min_aspect: minimum length divided by thickness. Walls are long and
             thin; chimneys, columns and filled symbols are boxy.
+        thick: thick_ink(binary), if already computed. Computed here if not given.
     """
 
-    thick = thick_ink(binary)
+    if thick is None:
+        thick = thick_ink(binary)
+
     max_thickness = mm_to_px(max_thickness_mm, dpi)
 
     # The line kernels must be longer than the thickest wall. Otherwise a thick

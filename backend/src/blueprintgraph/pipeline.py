@@ -13,11 +13,13 @@ import numpy as np
 from blueprintgraph.detect.bands import BandDetection, detect_walls_from_bands
 from blueprintgraph.detect.doors import find_doorways
 from blueprintgraph.detect.junctions import Junction, find_junctions, snap_walls
+from blueprintgraph.detect.masks import thick_ink
 from blueprintgraph.detect.openings import bridge_windows, find_inline_windows
 from blueprintgraph.detect.rooms import find_rooms
 from blueprintgraph.detect.stairs import Stair, find_stairs, remove_stair_walls
 from blueprintgraph.models import Floor, FloorPlan, Opening, Room, Wall
 from blueprintgraph.preprocess.binarize import binarize
+from blueprintgraph.preprocess.pen import pen_width_px
 
 
 @dataclass(frozen=True)
@@ -32,6 +34,7 @@ class Detection:
     junctions: list[Junction]
     binary: np.ndarray
     bands: BandDetection  # the wall masks, kept for debugging
+    pen_width: float  # typical stroke width in pixels, measured from 'binary'
 
 
 def detect_plan(gray: np.ndarray, dpi: float) -> Detection:
@@ -48,14 +51,19 @@ def detect_plan(gray: np.ndarray, dpi: float) -> Detection:
     6. Junctions: wall ends are snapped onto the walls they meet, so the walls
         connect, and the meeting points are listed.
     7. Doorways: the gaps that walls leave open are recorded.
-    8. Rooms: the areas that walls tand doorways enclose are found, and each
+    8. Rooms: the areas that walls and doorways enclose are found, and each
         doorway is linked to the rooms on its two sides.
+
+    The pen width and the thick-ink mask are measured once here and shared by
+    the wall and stair steps, which both need them.
     """
 
     binary = binarize(gray, dpi=dpi)
-    bands = detect_walls_from_bands(binary, dpi=dpi)
+    pen = pen_width_px(binary)
+    thick = thick_ink(binary, pen=pen)
+    bands = detect_walls_from_bands(binary, dpi=dpi, thick=thick)
 
-    stairs = find_stairs(binary, dpi=dpi)
+    stairs = find_stairs(binary, dpi=dpi, thick=thick)
     pieces = remove_stair_walls(bands.walls, stairs, binary)
 
     walls, windows = bridge_windows(pieces, binary, dpi=dpi)
@@ -68,8 +76,17 @@ def detect_plan(gray: np.ndarray, dpi: float) -> Detection:
     rooms, doors = find_rooms(walls, doors, binary.shape, dpi)
 
     return Detection(
-        walls=walls, windows=windows, doors=doors, rooms=rooms, stairs=stairs, junctions=junctions, binary=binary, bands=bands
+        walls=walls,
+        windows=windows,
+        doors=doors,
+        rooms=rooms,
+        stairs=stairs,
+        junctions=junctions,
+        binary=binary,
+        bands=bands,
+        pen_width=pen,
     )
+
 
 def to_floor_plan(found: Detection, source_uri: str, dpi: float) -> FloorPlan:
     """Package a detection as a FloorPlan: the form that is saved, exported and edited.

@@ -48,6 +48,22 @@ def test_four_walls_enclose_one_room() -> None:
     assert 110 < rooms[0].center.x < 490 and 110 < rooms[0].center.y < 290
 
 
+def test_room_polygon_and_center_are_in_image_coordinates() -> None:
+    """Rooms are traced on a crop around each patch; results must still be in full-image pixels."""
+
+    walls = [wall(350, 200, 550, 200), wall(550, 200, 550, 350), wall(550, 350, 350, 350), wall(350, 350, 350, 200)]
+    rooms, _ = find_rooms(walls, [], SHAPE, dpi=200)
+
+    assert len(rooms) == 1
+    xs = sorted(p.x for p in rooms[0].polygon)
+    ys = sorted(p.y for p in rooms[0].polygon)
+    assert xs[0] == pytest.approx(355, abs=2) and xs[-1] == pytest.approx(545, abs=2)  # inside the 10px-thick walls
+    assert ys[0] == pytest.approx(205, abs=2) and ys[-1] == pytest.approx(345, abs=2)
+    assert rooms[0].center is not None
+    # Wider than tall, so the points furthest from the walls run along y=275, from x=425 to 475.
+    assert 423 <= rooms[0].center.x <= 477 and rooms[0].center.y == pytest.approx(275, abs=2)
+
+
 def test_doorway_in_a_dividing_wall_joins_the_two_rooms() -> None:
     walls, doorway = divided_box()
 

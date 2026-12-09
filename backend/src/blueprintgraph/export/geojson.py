@@ -7,8 +7,9 @@ GIS tools such as QGIS open that as a plain flat drawing.
 
 from collections.abc import Callable
 from typing import Any
+from uuid import UUID
 
-from blueprintgraph.detect.rooms import OUTSIDE, door_ends
+from blueprintgraph.detect.rooms import OUTSIDE, door_ends, walls_by_id
 from blueprintgraph.models import Floor, FloorPlan, Opening, Point, Room, Wall
 
 Coordinate = list[float]
@@ -41,7 +42,8 @@ def to_geojson(plan: FloorPlan, image_height: int | None = None) -> dict[str, An
     for floor in plan.floors:
         features += [_room_feature(room, floor, at) for room in floor.rooms]
         features += [_wall_feature(wall, floor, at) for wall in floor.walls]
-        features += [_opening_feature(o, floor, at) for o in floor.openings]
+        by_id = walls_by_id(floor.walls)
+        features += [_opening_feature(o, floor, by_id, at) for o in floor.openings]
 
     return {
         "type": "FeatureCollection",
@@ -94,13 +96,14 @@ def _wall_feature(wall: Wall, floor: Floor, at: Place) -> dict[str, Any]:
         thickness_px=round(wall.thickness_px, 1)
     )
 
-def _opening_feature(opening: Opening, floor: Floor, at: Place) -> dict[str, Any]:
+def _opening_feature(opening: Opening, floor: Floor, walls: dict[UUID, Wall], at: Place) -> dict[str, Any]:
     """A door or window: a line across the opening, or a point if its wall is unknown."""
 
     geometry: dict[str, Any]
+    wall = walls.get(opening.wall_id) if opening.wall_id is not None else None
 
-    if any(wall.id == opening.wall_id for wall in floor.walls):
-        start, end = door_ends(opening, floor.walls)    # works for any opening on a wall
+    if wall is not None:
+        start, end = door_ends(opening, wall)    # works for any opening on a wall
         geometry = {"type": "LineString", "coordinates": [at(start), at(end)]}
     else:
         geometry = {"type": "Point", "coordinates": at(opening.position)}

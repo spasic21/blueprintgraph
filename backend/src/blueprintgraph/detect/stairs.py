@@ -128,6 +128,7 @@ def find_stairs(
     min_step_mm: float = 1.5,
     max_step_mm: float = 10.0,
     min_depth: float = 0.4,
+    thick: np.ndarray | None = None,
 ) -> list[Stair]:
     """Find stairs as stacks of thin, evenly spaced, parallel treads.
 
@@ -138,9 +139,14 @@ def find_stairs(
     least `min_depth` times as deep as its treads are long. A few lines packed
     close together (the end of a bed, a kitchen counter) is shallow; a flight
     of stairs is not.
+
+    Pass 'thick' (thick_ink(binary)) if it is already computed.
     """
 
-    thin = cv2.bitwise_and(binary, cv2.bitwise_not(thick_ink(binary)))
+    if thick is None:
+        thick = thick_ink(binary)
+
+    thin = cv2.bitwise_and(binary, cv2.bitwise_not(thick))
     length = mm_to_px(min_tread_mm, dpi)
     min_step = mm_to_px(min_step_mm, dpi)
     max_step = mm_to_px(max_step_mm, dpi)
