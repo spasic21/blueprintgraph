@@ -2,24 +2,18 @@
 
 The output has **ink as white (255)** and paper as black (0).
 OpenCV's morphology and connected-components functions all treat white as
-foreground, and ablueprints are dark-on0ligt, so every stage after this one
+foreground, and blueprints are dark-on-light, so every stage after this one
 depends on the inversion happening here.
 """
-
-from enum import StrEnum
 
 import cv2
 import numpy as np
 
+from blueprintgraph.settings import BinarizeMethod, BinarizeSettings
 from blueprintgraph.units import mm_to_px
 
 
-class BinarizeMethod(StrEnum):
-    OTSU = "otsu"
-    ADAPTIVE = "adaptive"
-
-
-def _block_size_px(dpi: float, millimeters: float = 5.0) -> int:
+def _block_size_px(dpi: float, millimeters: float) -> int:
     """Adaptive-threshold neighborhood size in pixels, guaranteed odd and >= 3."""
 
     size = mm_to_px(millimeters, dpi)
@@ -46,17 +40,12 @@ def _validate(image: np.ndarray) -> None:
         raise ValueError("Image is empty")
 
 
-def binarize(
-    image: np.ndarray,
-    method: BinarizeMethod = BinarizeMethod.OTSU,
-    dpi: float = 300.0,
-    adaptive_bias: int = 10,
-) -> np.ndarray:
+def binarize(image: np.ndarray, dpi: float = 300.0, settings: BinarizeSettings = BinarizeSettings()) -> np.ndarray:
     """Convert a grayscale image to binary with ink as white (255)."""
 
     _validate(image)
 
-    if method is BinarizeMethod.OTSU:
+    if settings.method is BinarizeMethod.OTSU:
         _, binary_image = cv2.threshold(
             image,
             0,
@@ -70,6 +59,6 @@ def binarize(
         255,
         cv2.ADAPTIVE_THRESH_GAUSSIAN_C,
         cv2.THRESH_BINARY_INV,
-        _block_size_px(dpi),
-        adaptive_bias,
+        _block_size_px(dpi, settings.adaptive_block_mm),
+        settings.adaptive_bias,
     )

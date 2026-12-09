@@ -20,6 +20,7 @@ from blueprintgraph.detect.stairs import Stair, find_stairs, remove_stair_walls
 from blueprintgraph.models import Floor, FloorPlan, Opening, Room, Wall
 from blueprintgraph.preprocess.binarize import binarize
 from blueprintgraph.preprocess.pen import pen_width_px
+from blueprintgraph.settings import PipelineSettings
 
 
 @dataclass(frozen=True)
@@ -37,7 +38,7 @@ class Detection:
     pen_width: float  # typical stroke width in pixels, measured from 'binary'
 
 
-def detect_plan(gray: np.ndarray, dpi: float) -> Detection:
+def detect_plan(gray: np.ndarray, dpi: float, settings: PipelineSettings = PipelineSettings()) -> Detection:
     """Find the walls, windows and stairs in a grayscale plan image.
 
     Steps, in order:
@@ -55,25 +56,26 @@ def detect_plan(gray: np.ndarray, dpi: float) -> Detection:
         doorway is linked to the rooms on its two sides.
 
     The pen width and the thick-ink mask are measured once here and shared by
-    the wall and stair steps, which both need them.
+    the wall and stair steps, which both need them. Every tuning value comes
+    from 'settings' (see settings.py).
     """
 
-    binary = binarize(gray, dpi=dpi)
+    binary = binarize(gray, dpi, settings.binarize)
     pen = pen_width_px(binary)
-    thick = thick_ink(binary, pen=pen)
-    bands = detect_walls_from_bands(binary, dpi=dpi, thick=thick)
+    thick = thick_ink(binary, settings.ink, pen=pen)
+    bands = detect_walls_from_bands(binary, dpi, settings.walls, thick=thick)
 
-    stairs = find_stairs(binary, dpi=dpi, thick=thick)
-    pieces = remove_stair_walls(bands.walls, stairs, binary)
+    stairs = find_stairs(binary, dpi, settings.stairs, thick=thick)
+    pieces = remove_stair_walls(bands.walls, stairs, binary, settings.stairs)
 
-    walls, windows = bridge_windows(pieces, binary, dpi=dpi)
-    windows = windows + find_inline_windows(walls, binary, dpi=dpi, known=windows)
+    walls, windows = bridge_windows(pieces, binary, dpi, settings.windows)
+    windows = windows + find_inline_windows(walls, binary, dpi, known=windows, settings=settings.windows)
 
-    walls = snap_walls(walls)
+    walls = snap_walls(walls, settings.junctions)
     junctions = find_junctions(walls)
 
-    doors = find_doorways(walls, junctions, dpi)
-    rooms, doors = find_rooms(walls, doors, binary.shape, dpi)
+    doors = find_doorways(walls, junctions, dpi, settings.doors)
+    rooms, doors = find_rooms(walls, doors, binary.shape, dpi, settings.rooms)
 
     return Detection(
         walls=walls,
@@ -90,7 +92,7 @@ def detect_plan(gray: np.ndarray, dpi: float) -> Detection:
 
 def to_floor_plan(found: Detection, source_uri: str, dpi: float) -> FloorPlan:
     """Package a detection as a FloorPlan: the form that is saved, exported and edited.
-    
+
     Everything goes on one floor, level 0. Doors and windows share the floor's
     `openings` list; `kind` tells them apart. Stairs and junctions are working
     data and are not part of the plan.

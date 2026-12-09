@@ -6,7 +6,6 @@ requires-python = ">=3.12"
 dependencies = [
     "numpy>=2.5.3",
     "pydantic>=2.13.5",
-    "pydantic-settings>=2.15.0",
     "pytest>=9.1.1",
     "ruff>=0.16.8",
 ]
@@ -33,6 +32,20 @@ line-length = 128
 
 [tool.ruff.lint]
 select = ["E", "F", "I", "N", "UP", "B", "SIM", "RUF", "ARG"]
+
+[tool.ruff.lint.flake8-bugbear]
+# Frozen settings dataclasses: safe to use as default arguments.
+extend-immutable-calls = [
+    "blueprintgraph.settings.BinarizeSettings",
+    "blueprintgraph.settings.InkSettings",
+    "blueprintgraph.settings.WallSettings",
+    "blueprintgraph.settings.StairSettings",
+    "blueprintgraph.settings.WindowSettings",
+    "blueprintgraph.settings.JunctionSettings",
+    "blueprintgraph.settings.DoorSettings",
+    "blueprintgraph.settings.RoomSettings",
+    "blueprintgraph.settings.PipelineSettings",
+]
 
 [tool.ruff.lint.pycodestyle]
 max-doc-length = 88

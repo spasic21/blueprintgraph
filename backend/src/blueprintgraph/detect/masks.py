@@ -7,6 +7,7 @@ import cv2
 import numpy as np
 
 from blueprintgraph.preprocess.pen import pen_width_px
+from blueprintgraph.settings import InkSettings
 from blueprintgraph.units import mm_to_px
 
 
@@ -16,13 +17,11 @@ def _odd(size: float) -> int:
     return max(round(size) | 1, 3)
 
 
-def thick_ink(
-    binary: np.ndarray, fill_pens: float = 1.5, min_wall_pens: float = 2.5, pen: float | None = None
-) -> np.ndarray:
+def thick_ink(binary: np.ndarray, settings: InkSettings = InkSettings(), pen: float | None = None) -> np.ndarray:
     """Keep only ink that is thicker than a single pen line.
 
     A closing first joins hatching or grain strokes into solid bands. An
-    opening then removes anything narrower than 'min_wall_pens' pen widths:
+    opening then removes anything narrower than 'settings.min_wall_pens' pen widths:
     dimension lines, lettering, door swings, outlines. Both kernels scale with
     the measured pen width, so the same settings work across resolutions.
     Pass 'pen' if it is already known, to skip measuring it again.
@@ -31,8 +30,8 @@ def thick_ink(
     if pen is None:
         pen = pen_width_px(binary)
 
-    fill = cv2.getStructuringElement(cv2.MORPH_RECT, (_odd(fill_pens * pen),) * 2)
-    thin = cv2.getStructuringElement(cv2.MORPH_RECT, (_odd(min_wall_pens * pen),) * 2)
+    fill = cv2.getStructuringElement(cv2.MORPH_RECT, (_odd(settings.fill_pens * pen),) * 2)
+    thin = cv2.getStructuringElement(cv2.MORPH_RECT, (_odd(settings.min_wall_pens * pen),) * 2)
     filled = cv2.morphologyEx(binary, cv2.MORPH_CLOSE, fill)
 
     return cv2.morphologyEx(filled, cv2.MORPH_OPEN, thin)

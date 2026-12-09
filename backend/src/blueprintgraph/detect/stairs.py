@@ -17,6 +17,7 @@ from blueprintgraph.detect.masks import thick_ink
 from blueprintgraph.detect.strip import sample_strip
 from blueprintgraph.geometry import Axes, span
 from blueprintgraph.models import Wall
+from blueprintgraph.settings import StairSettings
 from blueprintgraph.units import mm_to_px
 
 
@@ -69,20 +70,17 @@ def _overlap(a: Segment1D, b: Segment1D) -> float:
 
 
 def _stacks(
-    segments: list[Segment1D],
-    min_step: float,
-    max_step: float,
-    min_count: int,
-    tolerance: float = 0.3,
-    min_overlap: float = 0.6,
+    segments: list[Segment1D], min_step: float, max_step: float, settings: StairSettings
 ) -> list[list[Segment1D]]:
-    """Groups of segments stacked like treads: overlapping, evenly spaced, at least `min_count`.
+    """Groups of segments stacked like treads: overlapping, evenly spaced, at least `min_treads`.
 
     Walks the segments in order across their direction. From each unused
     segment it collects the next ones that overlap the last one collected by
-    `min_overlap`, sit `min_step` to `max_step` beyond it, and keep the first
-    step's spacing to within `tolerance`.
+    `min_tread_overlap`, sit `min_step` to `max_step` pixels beyond it, and
+    keep the first step's spacing to within `step_tolerance`.
     """
+
+    tolerance = settings.step_tolerance
 
     ordered = sorted(segments, key=lambda s: s[2])
     used: set[int] = set()
@@ -105,7 +103,7 @@ def _stacks(
             if gap > max_step * (1 + tolerance):
                 break
 
-            if gap < min_step or _overlap(last, ordered[j]) < min_overlap:
+            if gap < min_step or _overlap(last, ordered[j]) < settings.min_tread_overlap:
                 continue
 
             if step is not None and abs(gap - step) > tolerance * step:
@@ -114,7 +112,7 @@ def _stacks(
             step = gap if step is None else step
             stack.append(j)
 
-        if len(stack) >= min_count:
+        if len(stack) >= settings.min_treads:
             used.update(stack)
             stacks.append([ordered[k] for k in stack])
 
@@ -124,11 +122,7 @@ def _stacks(
 def find_stairs(
     binary: np.ndarray,
     dpi: float,
-    min_treads: int = 4,
-    min_tread_mm: float = 5.0,
-    min_step_mm: float = 1.5,
-    max_step_mm: float = 10.0,
-    min_depth: float = 0.4,
+    settings: StairSettings = StairSettings(),
     thick: np.ndarray | None = None,
 ) -> list[Stair]:
     """Find stairs as stacks of thin, evenly spaced, parallel treads.
@@ -148,21 +142,21 @@ def find_stairs(
         thick = thick_ink(binary)
 
     thin = cv2.bitwise_and(binary, cv2.bitwise_not(thick))
-    length = mm_to_px(min_tread_mm, dpi)
-    min_step = mm_to_px(min_step_mm, dpi)
-    max_step = mm_to_px(max_step_mm, dpi)
+    length = mm_to_px(settings.min_tread_mm, dpi)
+    min_step = mm_to_px(settings.min_step_mm, dpi)
+    max_step = mm_to_px(settings.max_step_mm, dpi)
     stairs: list[Stair] = []
 
     for horizontal in (True, False):
         kernel = np.ones((1, length) if horizontal else (length, 1), dtype=np.uint8)
         segments = _thin_lines(thin, kernel, horizontal)
 
-        for stack in _stacks(segments, min_step, max_step, min_treads):
+        for stack in _stacks(segments, min_step, max_step, settings):
             low = min(s[0] for s in stack)
             high = max(s[1] for s in stack)
             first, last = stack[0][2], stack[-1][2]
 
-            if last - first < min_depth * (high - low):
+            if last - first < settings.min_depth * (high - low):
                 continue
 
             step = (last - first) / (len(stack) - 1)
@@ -175,12 +169,12 @@ def find_stairs(
     return stairs
 
 
-def clear_channel(binary: np.ndarray, wall: Wall, line: float = 0.8) -> float:
+def clear_channel(binary: np.ndarray, wall: Wall, settings: StairSettings = StairSettings()) -> float:
     """How much ink the emptiest row between a wall's outer lines holds, from 0 to 1.
 
     Samples a strip along the wall (0.75 of its thickness either side), takes
-    the first and last rows that are drawn lines (ink along at least `line` of
-    the wall), and returns the lowest ink share of any row between them. A
+    the first and last rows that are drawn lines (ink along at least
+    `outline_line` of the wall), and returns the lowest ink share of any row between them. A
     stair outline is thin lines with clear paper between, so a row there is
     near 0. Hatching fills every row between a real wall's faces partly, so
     its emptiest row stays well above 0. A solid wall, or a strip without two
@@ -195,7 +189,7 @@ def clear_channel(binary: np.ndarray, wall: Wall, line: float = 0.8) -> float:
         return 1.0
 
     rows = sample_strip(binary, t, across, 0.75 * wall.thickness_px, axes).mean(axis=1)
-    lines = np.flatnonzero(rows >= line)
+    lines = np.flatnonzero(rows >= settings.outline_line)
 
     if lines.size < 2 or lines[-1] - lines[0] < 2:
         return 1.0
@@ -213,23 +207,23 @@ def _share_inside(wall: Wall, stair: Stair, margin: float, samples: int = 50) ->
 
 
 def remove_stair_walls(
-    walls: list[Wall], stairs: list[Stair], binary: np.ndarray, min_share: float = 0.7, max_channel: float = 0.18
+    walls: list[Wall], stairs: list[Stair], binary: np.ndarray, settings: StairSettings = StairSettings()
 ) -> list[Wall]:
     """Drop walls that are really a stair's outline.
 
-    A wall is a stair outline when at least `min_share` of it lies within a
-    stair's box (grown by 1.5 steps, to reach the outline beyond the first and
-    last treads) and it is hollow: drawn lines with a clear channel of paper
-    between them (clear_channel at most `max_channel`). Hatched or solid
+    A wall is a stair outline when at least `outline_min_share` of it lies
+    within a stair's box (grown by 1.5 steps, to reach the outline beyond the
+    first and last treads) and it is hollow: drawn lines with a clear channel
+    of paper between them (clear_channel at most `outline_max_channel`). Hatched or solid
     walls beside a stair have no clear channel, so they stay.
     """
 
     kept: list[Wall] = []
 
     for wall in walls:
-        on_stair = any(_share_inside(wall, stair, 1.5 * stair.step_px) >= min_share for stair in stairs)
+        on_stair = any(_share_inside(wall, stair, 1.5 * stair.step_px) >= settings.outline_min_share for stair in stairs)
 
-        if on_stair and clear_channel(binary, wall) <= max_channel:
+        if on_stair and clear_channel(binary, wall, settings) <= settings.outline_max_channel:
             continue
 
         kept.append(wall)

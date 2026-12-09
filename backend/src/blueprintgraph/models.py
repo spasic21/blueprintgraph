@@ -7,6 +7,12 @@ from uuid import UUID, uuid4
 
 from pydantic import BaseModel, Field, model_validator
 
+# Detections below this confidence are flagged for a human to check.
+REVIEW_CONFIDENCE = 0.7
+
+# Floor-to-floor height used until a plan gives its own.
+DEFAULT_FLOOR_HEIGHT_MM = 2700.0
+
 
 class Provenance(StrEnum):
     """Where an object came from. Governs re-run merge behavior"""
@@ -59,7 +65,7 @@ class Entity(BaseModel):
     def needs_review(self) -> bool:
         """Low-confidence detections the editor should flag for a human."""
 
-        return self.provenance is Provenance.DETECTED and self.confidence < 0.7
+        return self.provenance is Provenance.DETECTED and self.confidence < REVIEW_CONFIDENCE
 
 
 class Scale(BaseModel):
@@ -150,7 +156,7 @@ class Floor(BaseModel):
     id: UUID = Field(default_factory=uuid4)
     level: int = 0
     label: str | None = None
-    height_mm: float = 2700.0
+    height_mm: float = DEFAULT_FLOOR_HEIGHT_MM
     rooms: list[Room] = Field(default_factory=list)
     walls: list[Wall] = Field(default_factory=list)
     openings: list[Opening] = Field(default_factory=list)
