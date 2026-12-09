@@ -1,8 +1,7 @@
 """Band-based wall detection: walls as thick, straight runs of ink.
 
-The alternative to detect_walls() in walls.py, which pairs thin facelines.
-Here a wall is a band of ink thicker than a pen line, so hatching, solid fill
-and wood grain all count, while dimension lines, text and outlines do not.
+A wall is a band of ink thicker than a pen line, so hatching, solid fill and
+wood grain all count, while dimension lines, text and outlines do not.
 """
 
 from dataclasses import dataclass
@@ -59,8 +58,8 @@ def detect_walls_from_bands(
     """Find walls as thick horizontal and vertical bands of ink.
 
     Args:
-        binary: ink-as-white binary image, as produced by binarize(). Do not
-            run clean() first: thick_ink() does its own, pen-relative cleaning.
+        binary: ink-as-white binary image, as produced by binarize(). No other
+            cleaning is needed: thick_ink() does its own, pen-relative cleaning.
         dpi: resolution of the source image.
         min_length_mm: shortest wall, on paper. The kernels used are at least
             1.5 times max_thickness_mm, so short walls may be lost: see the

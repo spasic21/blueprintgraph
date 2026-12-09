@@ -17,7 +17,6 @@ from pathlib import Path
 import cv2
 import numpy as np
 
-from blueprintgraph.detect.walls import detect_walls
 from blueprintgraph.evaluation.labels import PlanLabels, load_labels
 from blueprintgraph.evaluation.score import (
     MATCH_TOLERANCE_MM,
@@ -30,8 +29,6 @@ from blueprintgraph.evaluation.score import (
 from blueprintgraph.geometry import Segment
 from blueprintgraph.models import Opening, Point, Wall
 from blueprintgraph.pipeline import detect_plan
-from blueprintgraph.preprocess.binarize import binarize
-from blueprintgraph.preprocess.clean import clean
 from blueprintgraph.preprocess.load import load_grayscale
 from blueprintgraph.units import mm_to_px
 
@@ -40,7 +37,7 @@ RED = (0, 0, 230)
 ORANGE = (0, 140, 255)
 
 
-def evaluate_plan(path: Path, verbose: bool, detector: str) -> tuple[MatchScore, LengthScore, MatchScore | None]:
+def evaluate_plan(path: Path, verbose: bool) -> tuple[MatchScore, LengthScore, MatchScore | None]:
     """Run the pipeline on one labeled plan, score it, and draw the result.
 
     Returns the wall score, the wall length score, and the window score (None
@@ -54,14 +51,8 @@ def evaluate_plan(path: Path, verbose: bool, detector: str) -> tuple[MatchScore,
         print(f"WARNING: {path.name}: {unreviewed} labels are still unreviewed drafts")
 
     gray = load_grayscale(Path(labels.image))
-    windows: list[Opening] = []
-
-    if detector == "bands":
-        found = detect_plan(gray, labels.dpi)
-        detected, windows = found.walls, found.windows
-    else:
-        binary = binarize(gray, dpi=labels.dpi)
-        detected = detect_walls(clean(binary, dpi=labels.dpi), dpi=labels.dpi).walls
+    found = detect_plan(gray, labels.dpi)
+    detected, windows = found.walls, found.windows
 
     label_segments = [w.segment() for w in labels.walls]
     tolerance = mm_to_px(MATCH_TOLERANCE_MM, labels.dpi)
@@ -172,7 +163,6 @@ def main() -> None:
         action="store_true",
         help="List misses and False Positives",
     )
-    parser.add_argument("-d", "--detector", choices=["lines", "bands"], default="bands", help="wall detector")
 
     args = parser.parse_args()
     paths = args.labels or sorted(Path("labels").glob("*.json"))
@@ -180,7 +170,7 @@ def main() -> None:
     if not paths:
         raise SystemExit("No label files found in labels/")
 
-    results = [(path.stem, *evaluate_plan(path, args.verbose, args.detector)) for path in paths]
+    results = [(path.stem, *evaluate_plan(path, args.verbose)) for path in paths]
 
     prf = f"{'P':>5} {'R':>5} {'F1':>5}"
     print(f"\n{'':24} {'---- counted walls ----':>23}", end="")

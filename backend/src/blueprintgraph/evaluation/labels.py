@@ -1,10 +1,12 @@
-"""Hand-labeld ground truth for evaluating the pipeline.
+"""Hand-labelled ground truth for evaluating the pipeline.
 
-One JSON file per plan, kept inversion control.
-Walls are centerlines in the pixel coordinates of the original image, written as [x, y] pairs so they are quick to type by hand.
+One JSON file per plan, kept in version control. Walls and windows are
+centerlines in the pixel coordinates of the original image, written as [x, y]
+pairs so they are quick to type by hand.
 """
 
 import json
+from collections.abc import Sequence
 from pathlib import Path
 from typing import Self
 
@@ -16,40 +18,30 @@ from blueprintgraph.models import Point
 Coordinate = tuple[float, float]
 
 
-class WallLabel(BaseModel):
+class SegmentLabel(BaseModel):
+    """A labelled stretch of wall centerline, from 'start' to 'end'."""
+
+    start: Coordinate
+    end: Coordinate
+    note: str | None = None
+
+    @model_validator(mode="after")
+    def _not_zero_length(self) -> Self:
+        if self.start == self.end:
+            raise ValueError(f"{type(self).__name__} has zero length at {self.start}")
+
+        return self
+
+    def segment(self) -> Segment:
+        return Point(x=self.start[0], y=self.start[1]), Point(x=self.end[0], y=self.end[1])
+
+
+class WallLabel(SegmentLabel):
     """One straight, continuous stretch of wall, as its centerline."""
 
-    start: Coordinate
-    end: Coordinate
-    note: str | None = None
 
-    @model_validator(mode="after")
-    def _not_zero_length(self) -> Self:
-        if self.start == self.end:
-            raise ValueError(f"Wall label has zero length at {self.start}")
-
-        return self
-
-    def segment(self) -> Segment:
-        return Point(x=self.start[0], y=self.start[1]), Point(x=self.end[0], y=self.end[1])
-
-
-class WindowLabel(BaseModel):
+class WindowLabel(SegmentLabel):
     """One window, as the stretch of wall centerline it occupies (jamb to jamb)."""
-
-    start: Coordinate
-    end: Coordinate
-    note: str | None = None
-
-    @model_validator(mode="after")
-    def _not_zero_length(self) -> Self:
-        if self.start == self.end:
-            raise ValueError(f"Window label has zero length at {self.start}")
-
-        return self
-
-    def segment(self) -> Segment:
-        return Point(x=self.start[0], y=self.start[1]), Point(x=self.end[0], y=self.end[1])
 
 
 class PlanLabels(BaseModel):
@@ -73,7 +65,7 @@ def save_labels(labels: PlanLabels, path: Path) -> None:
     def compact(value: float) -> float | int:
         return int(value) if float(value).is_integer() else value
 
-    def rows(items: list[WallLabel] | list[WindowLabel]) -> str:
+    def rows(items: Sequence[SegmentLabel]) -> str:
         lines = []
 
         for item in items:

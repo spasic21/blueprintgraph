@@ -29,7 +29,7 @@ def draw_segments(
 
     Args:
         image: 2D grayscale or binary source image.
-        segments: endpoint pairs, as returned by detect_segments.
+        segments: endpoint pairs, such as label segments.
         color: BGR, not RGB. Default is red.
     """
 
