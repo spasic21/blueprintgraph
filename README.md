@@ -67,14 +67,15 @@ uv sync --extra cv
 uv run python scripts/run_pipeline.py data/folsom_second_floor.png 402
 
 # Score labelled plans: all of labels/ by default, or the label files given.
-# -v lists misses and false detections; -d lines scores the older detector instead.
+# -v lists misses and false detections.
 uv run python scripts/evaluate.py -v
 uv run python scripts/evaluate.py labels/folsom_second_floor.json
 
 # Redraw a plan from its GeoJSON alone, to check the export is complete.
 uv run python scripts/draw_geojson.py outputs/folsom_second_floor/plan.geojson
 
-# Start a label file from detections (notes marked "auto"), or draw one over its image.
+# Start a label file from the pipeline's walls and windows (notes marked "auto"),
+# or draw one over its image.
 uv run python scripts/labels.py draft data/plan.png 300
 uv run python scripts/labels.py show labels/plan.json
 
@@ -146,18 +147,15 @@ src/blueprintgraph/
         load.py         # Image loading
         binarize.py     # Grayscale to binary (adaptive or Otsu)
         pen.py          # Pen width, which scales the wall thresholds
-        clean.py        # Morphological cleaning (used by the older lines detector)
     detect/
         masks.py        # Thick-ink and horizontal/vertical line masks
-        bands.py        # Walls from thick ink bands (the default detector)
+        bands.py        # Walls from thick ink bands
         openings.py     # Window bridging and inline windows
         stairs.py       # Stair detection and removal of stair outlines
         junctions.py    # Snapping wall ends together; corners, tees, crosses
         doors.py        # Doorways between free wall ends
         rooms.py        # Rooms, door-to-room links, the room graph
         strip.py        # Sampling the ink in a strip along a wall
-        lines.py        # Older detector: Hough line segments
-        walls.py        # Older detector: pairing parallel lines into walls
     evaluation/
         labels.py       # Label file format (walls, windows)
         score.py        # Matching and precision/recall/F1
@@ -175,7 +173,6 @@ tests/                  # Test suite
 data/                   # Sample plan images
 outputs/                # Generated per-plan results and debug images
 results.md              # Scores per plan and what has been tried
-main.py                 # Leftover scratch entry point, not used
 ```
 
 ## Sample plans

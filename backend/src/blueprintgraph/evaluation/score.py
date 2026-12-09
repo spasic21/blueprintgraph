@@ -34,7 +34,7 @@ class MatchScore:
     def precision(self) -> float:
         return len(self.matches) / self.detected_count if self.detected_count else 0.0
 
-    # Fraction of detected walls that were detected
+    # Fraction of labelled walls that were detected
     @property
     def recall(self) -> float:
         return len(self.matches) / self.label_count if self.label_count else 0.0
@@ -161,7 +161,42 @@ def _match_overlap(
     return overlap
 
 
-# Match detected walls to labeled walls one-to-one and count the results
+def _greedy_match(
+    candidates: list[tuple[float, int, int]],
+    detected_count: int,
+    label_count: int,
+    largest_first: bool,
+) -> MatchScore:
+    """Pair detections with labels one-to-one, best candidate pairs first.
+
+    'candidates' holds (key, detected index, label index) for every pair that
+    could match. Pairs are taken in order of key (largest first if
+    'largest_first', otherwise smallest first), and a pair is skipped once
+    either side is already used. Ties keep their order in 'candidates'.
+    """
+
+    ordered = sorted(candidates, key=lambda c: c[0], reverse=largest_first)
+    used_detected: set[int] = set()
+    used_labels: set[int] = set()
+    matches: list[tuple[int, int]] = []
+
+    for _, d, g in ordered:
+        if d in used_detected or g in used_labels:
+            continue
+
+        used_detected.add(d)
+        used_labels.add(g)
+        matches.append((d, g))
+
+    return MatchScore(
+        matches=sorted(matches),
+        missed=[g for g in range(label_count) if g not in used_labels],
+        false_positives=[d for d in range(detected_count) if d not in used_detected],
+        detected_count=detected_count,
+        label_count=label_count,
+    )
+
+
 def score_walls(
     detected: list[Wall],
     labels: list[Segment],
@@ -169,6 +204,14 @@ def score_walls(
     max_angle: float = 3.0,
     min_overlap: float = 0.5,
 ) -> MatchScore:
+    """Match detected walls to labelled walls one-to-one and count the results.
+
+    A detected wall matches a label when they are parallel within 'max_angle'
+    degrees, its midpoint lies within 'max_offset' pixels of the label's line,
+    and they overlap by at least 'min_overlap' of the shorter one. Pairs are
+    accepted greedily, largest overlap first.
+    """
+
     candidates: list[tuple[float, int, int]] = []
 
     for d, wall in enumerate(detected):
@@ -180,26 +223,7 @@ def score_walls(
             if overlap is not None:
                 candidates.append((overlap, d, g))
 
-    candidates.sort(key=lambda c: c[0], reverse=True)
-    used_detected: set[int] = set()
-    used_labels: set[int] = set()
-    matches: list[tuple[int, int]] = []
-
-    for _, d, g in candidates:
-        if d in used_detected or g in used_labels:
-            continue
-
-        used_detected.add(d)
-        used_labels.add(g)
-        matches.append((d, g))
-
-    return MatchScore(
-        matches=sorted(matches),
-        missed=[g for g in range(len(labels)) if g not in used_labels],
-        false_positives=[d for d in range(len(detected)) if d not in used_detected],
-        detected_count=len(detected),
-        label_count=len(labels),
-    )
+    return _greedy_match(candidates, len(detected), len(labels), largest_first=True)  # most overlap first
 
 
 def score_wall_lengths(
@@ -274,23 +298,4 @@ def score_windows(detected: list[Opening], labels: list[Segment], max_offset: fl
             center = Point(x=(a.x + b.x) / 2, y=(a.y + b.y) / 2)
             candidates.append((length(p, center), d, g))
 
-    candidates.sort(key=lambda c: c[0])
-    used_detected: set[int] = set()
-    used_labels: set[int] = set()
-    matches: list[tuple[int, int]] = []
-
-    for _, d, g in candidates:
-        if d in used_detected or g in used_labels:
-            continue
-
-        used_detected.add(d)
-        used_labels.add(g)
-        matches.append((d, g))
-
-    return MatchScore(
-        matches=sorted(matches),
-        missed=[g for g in range(len(labels)) if g not in used_labels],
-        false_positives=[d for d in range(len(detected)) if d not in used_detected],
-        detected_count=len(detected),
-        label_count=len(labels),
-    )
+    return _greedy_match(candidates, len(detected), len(labels), largest_first=False)  # closest first

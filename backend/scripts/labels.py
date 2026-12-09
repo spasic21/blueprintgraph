@@ -1,9 +1,10 @@
 """Create and check ground-truth label files
 
 Usage:
-    uv run python scripts/labels.py draft data/plan.png 48
-        Run the pipline and write its walls to labels/plan.json as a starting point.
-        Correct the file by hand: delete wrong walls, add missing walls ones.
+    uv run python scripts/labels.py draft data/plan.png 300
+        Run the pipeline and write its walls and windows to labels/plan.json as a
+        starting point, each noted "auto". Correct the file by hand: delete wrong
+        entries, add missing ones, and clear the note once an entry is checked.
 
     uv run python scripts/labels.py show labels/plan.json
         Draw the labeled walls over the image, numbered, to outputs/<plan>/labels.png
@@ -15,16 +16,21 @@ from pathlib import Path
 import cv2
 
 from blueprintgraph.debug.overlay import draw_segments
-from blueprintgraph.detect.walls import detect_walls
 from blueprintgraph.evaluation.labels import (
     PlanLabels,
     WallLabel,
+    WindowLabel,
     load_labels,
     save_labels,
 )
-from blueprintgraph.preprocess.binarize import binarize
-from blueprintgraph.preprocess.clean import clean
+from blueprintgraph.geometry import opening_ends
+from blueprintgraph.models import Point, walls_by_id
+from blueprintgraph.pipeline import detect_plan
 from blueprintgraph.preprocess.load import load_grayscale
+
+
+def _rounded(p: Point) -> tuple[int, int]:
+    return round(p.x), round(p.y)
 
 
 def draft(image_path: Path, dpi: float) -> None:
@@ -35,22 +41,23 @@ def draft(image_path: Path, dpi: float) -> None:
             f"{out} already exists; refusing to overwrite hand-made labels",
         )
 
-    gray = load_grayscale(image_path)
-    result = detect_walls(clean(binarize(gray), dpi=dpi), dpi=dpi)
+    found = detect_plan(load_grayscale(image_path), dpi)
+    by_id = walls_by_id(found.walls)
 
-    walls = [
-        WallLabel(
-            start=(round(w.start.x), round(w.start.y)),
-            end=(round(w.end.x), round(w.end.y)),
-            note="auto",
-        )
-        for w in result.walls
-    ]
+    walls = [WallLabel(start=_rounded(w.start), end=_rounded(w.end), note="auto") for w in found.walls]
+    windows = []
+
+    for window in found.windows:
+        if window.wall_id not in by_id:
+            continue
+
+        start, end = opening_ends(window, by_id[window.wall_id])
+        windows.append(WindowLabel(start=_rounded(start), end=_rounded(end), note="auto"))
 
     out.parent.mkdir(exist_ok=True)
-    save_labels(PlanLabels(image=image_path.as_posix(), dpi=dpi, walls=walls), out)
+    save_labels(PlanLabels(image=image_path.as_posix(), dpi=dpi, walls=walls, windows=windows), out)
 
-    print(f"Wrote {len(walls)} draft walls to {out}")
+    print(f"Wrote {len(walls)} draft walls and {len(windows)} draft windows to {out}")
 
 
 def show(labels_path: Path) -> None:
