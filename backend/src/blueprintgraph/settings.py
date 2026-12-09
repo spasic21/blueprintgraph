@@ -47,6 +47,7 @@ class WallSettings:
     min_length_mm: float = 5.0  # shortest wall (the kernel is at least 1.5 x max_thickness_mm)
     max_thickness_mm: float = 6.5  # thicker bands are dropped
     min_aspect: float = 2.5  # length / thickness: walls are long and thin, chimneys boxy
+    kernel_thicknesses: float = 1.5  # line kernels are at least this many max_thickness_mm long
 
 
 @dataclass(frozen=True)
@@ -61,7 +62,9 @@ class StairSettings:
     min_tread_overlap: float = 0.6  # how much neighbouring treads must overlap, as a share of the shorter
     min_depth: float = 0.4  # flight depth / tread length: rules out shallow stacks like a bed end
 
+    outline_margin_steps: float = 1.5  # how far a stair's box is grown, to reach its outline
     outline_min_share: float = 0.7  # share of a wall inside a stair's box for it to be an outline
+    outline_strip_thicknesses: float = 0.75  # strip checked either side of a wall, in its thicknesses
     outline_max_channel: float = 0.18  # emptiest row between its lines (see clear_channel) to be hollow
     outline_line: float = 0.8  # ink share along a row for it to count as a drawn line
 
@@ -69,6 +72,8 @@ class StairSettings:
 @dataclass(frozen=True)
 class WindowSettings:
     """Windows: bridged across wall gaps, and drawn inside unbroken walls (detect/openings.py)."""
+
+    strip_thicknesses: float = 0.75  # strip checked either side of a wall, in its thicknesses
 
     # Bridging: gaps between pieces of one wall.
     max_gap_mm: float = 30.0  # widest gap that can be a window

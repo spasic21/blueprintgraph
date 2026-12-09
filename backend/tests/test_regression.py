@@ -24,7 +24,7 @@ ROOT = Path(__file__).parent.parent
 
 
 class Floor(NamedTuple):
-    """The least each plan must score. Current scores are in RESULTS.md."""
+    """The least each plan must score. Current scores are in results.md."""
 
     wall_f1: float
     window_f1: float

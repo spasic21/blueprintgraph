@@ -36,6 +36,14 @@ No threshold is a fixed number of pixels. Sizes are given in millimetres on pape
 converted with the image's DPI, or as multiples of the measured pen width, so the same
 settings work across scan resolutions.
 
+Every threshold is in `settings.py`, grouped by step (`WallSettings`, `WindowSettings`,
+`RoomSettings`, ...). `detect_plan()` takes a `PipelineSettings` holding them all, so you
+only replace the values you want to try:
+
+```python
+detect_plan(gray, dpi, PipelineSettings(windows=WindowSettings(max_gap_mm=25)))
+```
+
 ## Output
 
 For each plan, `scripts/run_pipeline.py` writes to `outputs/<plan>/`:
@@ -60,8 +68,8 @@ All commands run from the `backend/` folder.
 ```bash
 cd backend
 
-# OpenCV is in the optional "cv" extra, and everything except the models needs it.
-uv sync --extra cv
+# Install everything, including pytest and ruff (the "dev" group, installed by default).
+uv sync
 
 # Run the pipeline on one image. The second argument is the scan's DPI (default 300).
 uv run python scripts/run_pipeline.py data/folsom_second_floor.png 402
@@ -127,7 +135,6 @@ windows drawn thicker.
 | **OpenCV** (`opencv-python-headless`) | Thresholding, morphology, connected components, distance transforms, drawing |
 | **NumPy** | Array operations |
 | **Pydantic** | The data models, validation and JSON serialization |
-| **Pydantic-Settings** | `config.py` settings from environment variables (prefixed `BPG_`); not read by the pipeline yet |
 | **Pytest** | Tests |
 | **Ruff** | Linting and formatting |
 | **mypy** | Type checking (not installed by `uv sync`; run with `uv run --with mypy`) |
@@ -138,7 +145,7 @@ Paths are relative to `backend/`.
 
 ```
 src/blueprintgraph/
-    config.py           # Settings (defined, not yet used by the pipeline)
+    settings.py         # Every pipeline threshold, grouped by step
     models.py           # Data models: Point, Wall, Opening, Room, Floor, FloorPlan
     geometry.py         # Shared geometry: axes along a wall, crossings, distances
     units.py            # Paper millimetres to pixels, via DPI

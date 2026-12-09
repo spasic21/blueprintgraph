@@ -89,9 +89,9 @@ def draw_windows(
 
 
 def draw_junctions(canvas: np.ndarray, junctions: list[Junction], free: list[Point], radius: int = 8) -> np.ndarray:
-    """Mark where walls meet (filled greed dots) and where they end free (orange rings).
+    """Mark where walls meet (filled green dots) and where they end free (orange rings).
 
-    Draws ont 'canvas' in place and returns it. Free ends are expected at
+    Draws on 'canvas' in place and returns it. Free ends are expected at
     doorways; anywhere else, an orange ring is a wall that failed to connect.
     """
 

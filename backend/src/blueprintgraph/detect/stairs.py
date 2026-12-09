@@ -38,7 +38,7 @@ class Stair:
         return self.x0 - margin <= x <= self.x1 + margin and self.y0 - margin <= y <= self.y1 + margin
 
 
-# A think line segment: (low, high) extent along it, and its position across it.
+# A thin line segment: (low, high) extent along it, and its position across it.
 Segment1D = tuple[float, float, float]
 
 
@@ -172,11 +172,11 @@ def find_stairs(
 def clear_channel(binary: np.ndarray, wall: Wall, settings: StairSettings = StairSettings()) -> float:
     """How much ink the emptiest row between a wall's outer lines holds, from 0 to 1.
 
-    Samples a strip along the wall (0.75 of its thickness either side), takes
-    the first and last rows that are drawn lines (ink along at least
-    `outline_line` of the wall), and returns the lowest ink share of any row between them. A
-    stair outline is thin lines with clear paper between, so a row there is
-    near 0. Hatching fills every row between a real wall's faces partly, so
+    Samples a strip along the wall (`outline_strip_thicknesses` of its
+    thickness either side), takes the first and last rows that are drawn
+    lines (ink along at least `outline_line` of the wall), and returns the
+    lowest ink share of any row between them. A stair outline is thin lines
+    with clear paper between, so a row there is near 0. Hatching fills every row between a real wall's faces partly, so
     its emptiest row stays well above 0. A solid wall, or a strip without two
     lines, returns 1.
     """
@@ -188,7 +188,8 @@ def clear_channel(binary: np.ndarray, wall: Wall, settings: StairSettings = Stai
     if t.size == 0:
         return 1.0
 
-    rows = sample_strip(binary, t, across, 0.75 * wall.thickness_px, axes).mean(axis=1)
+    half_width = settings.outline_strip_thicknesses * wall.thickness_px
+    rows = sample_strip(binary, t, across, half_width, axes).mean(axis=1)
     lines = np.flatnonzero(rows >= settings.outline_line)
 
     if lines.size < 2 or lines[-1] - lines[0] < 2:
@@ -212,8 +213,8 @@ def remove_stair_walls(
     """Drop walls that are really a stair's outline.
 
     A wall is a stair outline when at least `outline_min_share` of it lies
-    within a stair's box (grown by 1.5 steps, to reach the outline beyond the
-    first and last treads) and it is hollow: drawn lines with a clear channel
+    within a stair's box (grown by `outline_margin_steps` steps, to reach the
+    outline beyond the first and last treads) and it is hollow: drawn lines with a clear channel
     of paper between them (clear_channel at most `outline_max_channel`). Hatched or solid
     walls beside a stair have no clear channel, so they stay.
     """
@@ -221,7 +222,10 @@ def remove_stair_walls(
     kept: list[Wall] = []
 
     for wall in walls:
-        on_stair = any(_share_inside(wall, stair, 1.5 * stair.step_px) >= settings.outline_min_share for stair in stairs)
+        on_stair = any(
+            _share_inside(wall, stair, settings.outline_margin_steps * stair.step_px) >= settings.outline_min_share
+            for stair in stairs
+        )
 
         if on_stair and clear_channel(binary, wall, settings) <= settings.outline_max_channel:
             continue
