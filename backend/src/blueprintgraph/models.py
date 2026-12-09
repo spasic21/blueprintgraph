@@ -100,7 +100,7 @@ class Opening(Entity):
 
     @property
     def is_traversable(self) -> bool:
-        return self.kind not in OpeningKind.WINDOW
+        return self.kind is not OpeningKind.WINDOW
 
 
 class Room(Entity):

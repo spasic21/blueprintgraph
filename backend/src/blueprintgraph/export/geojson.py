@@ -97,7 +97,7 @@ def _wall_feature(wall: Wall, floor: Floor, at: Place) -> dict[str, Any]:
 def _opening_feature(opening: Opening, floor: Floor, at: Place) -> dict[str, Any]:
     """A door or window: a line across the opening, or a point if its wall is unknown."""
 
-    goemetry: dict[str, Any]
+    geometry: dict[str, Any]
 
     if any(wall.id == opening.wall_id for wall in floor.walls):
         start, end = door_ends(opening, floor.walls)    # works for any opening on a wall
