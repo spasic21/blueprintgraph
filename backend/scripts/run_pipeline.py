@@ -33,7 +33,6 @@ from blueprintgraph.detect.rooms import OUTSIDE, reachable, room_graph
 from blueprintgraph.export.geojson import to_geojson
 from blueprintgraph.pipeline import detect_plan, to_floor_plan
 from blueprintgraph.preprocess.load import load_grayscale
-from blueprintgraph.preprocess.pen import pen_width_px
 
 
 def main() -> None:
@@ -49,7 +48,7 @@ def main() -> None:
     gray = load_grayscale(path)
     found = detect_plan(gray, dpi)
 
-    print(f"Loaded {path}  shape={gray.shape}  dpi={dpi}  pen={pen_width_px(found.binary):.1f}px")
+    print(f"Loaded {path}  shape={gray.shape}  dpi={dpi}  pen={found.pen_width:.1f}px")
 
     cv2.imwrite(str(out_dir / "1_binary.png"), found.binary)
     cv2.imwrite(str(out_dir / "2_thick.png"), found.bands.thick)

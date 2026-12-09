@@ -7,6 +7,7 @@ either side of it, which gives the room-to-room graph.
 """
 
 import math
+from collections.abc import Mapping
 from uuid import UUID
 
 import cv2
@@ -19,20 +20,26 @@ from blueprintgraph.units import mm2_to_px, mm_to_px
 OUTSIDE = UUID(int=0)
 
 
-def door_wall(door: Opening, walls: list[Wall]) -> Wall:
+def walls_by_id(walls: list[Wall]) -> dict[UUID, Wall]:
+    """Index walls by id, so each opening's wall is found without searching the list."""
+
+    return {wall.id: wall for wall in walls}
+
+
+def door_wall(door: Opening, walls: Mapping[UUID, Wall]) -> Wall:
     """The wall a doorway was found from, which gives the doorway its direction."""
 
-    for wall in walls:
-        if wall.id == door.wall_id:
-            return wall
+    wall = walls.get(door.wall_id) if door.wall_id is not None else None
 
-    raise ValueError(f"doorway {door.id} does not belong to any of the walls given")
+    if wall is None:
+        raise ValueError(f"doorway {door.id} does not belong to any of the walls given")
+
+    return wall
 
 
-def door_ends(door: Opening, walls: list[Wall]) -> tuple[Point, Point]:
-    """The two ends of a doorway: 'width_px' long, centered on its position, along its wall."""
+def door_ends(door: Opening, wall: Wall) -> tuple[Point, Point]:
+    """The two ends of a doorway: 'width_px' long, centered on its position, along 'wall'."""
 
-    wall = door_wall(door, walls)
     span = math.hypot(wall.end.x - wall.start.x, wall.end.y - wall.start.y)
     ux, uy = (wall.end.x - wall.start.x) / span, (wall.end.y - wall.start.y) / span
     half = door.width_px / 2
@@ -47,15 +54,20 @@ def _thickness(wall: Wall) -> int:
     return max(3, round(wall.thickness_px))
 
 
-def floor_patches(walls: list[Wall], doors: list[Opening], shape: tuple[int, int]) -> tuple[np.ndarray, set[int]]:
+def floor_patches(
+    walls: list[Wall], doors: list[Opening], shape: tuple[int, int]
+) -> tuple[np.ndarray, np.ndarray, set[int]]:
     """Label every patch of floor that walls and doorways separate.
 
-    Returns (labels, outside): 'labels' gives each pixel its patch number (0
-    for walls and doorways), and 'outside' holds the numbers of patches that
-    touch the edge of the image, which are not enclosed.
+    Returns (labels, stats, outside): 'labels' gives each pixel its patch
+    number (0 for walls and doorways), 'stats' holds each patch's bounding box
+    and area as cv2.connectedComponentsWithStats gives them (row = patch
+    number; columns x, y, width, height, area), and 'outside' holds the numbers
+    of patches that touch the edge of the image, which are not enclosed.
     """
 
     barrier = np.zeros(shape, dtype=np.uint8)
+    by_id = walls_by_id(walls)
 
     for wall in walls:
         a = (round(wall.start.x), round(wall.start.y))
@@ -63,15 +75,16 @@ def floor_patches(walls: list[Wall], doors: list[Opening], shape: tuple[int, int
         cv2.line(barrier, a, b, 255, _thickness(wall))
 
     for door in doors:
-        start, end = door_ends(door, walls)
+        wall = door_wall(door, by_id)
+        start, end = door_ends(door, wall)
         a, b = (round(start.x), round(start.y)), (round(end.x), round(end.y))
-        cv2.line(barrier, a, b, 255, _thickness(door_wall(door, walls)))
+        cv2.line(barrier, a, b, 255, _thickness(wall))
 
     floor = (barrier == 0).astype(np.uint8)
-    _, labels = cv2.connectedComponents(floor, connectivity=4)
+    _, labels, stats, _ = cv2.connectedComponentsWithStats(floor, connectivity=4)
     edge = np.concatenate([labels[0], labels[-1], labels[:, 0], labels[:, -1]])
 
-    return labels, set(np.unique(edge).tolist()) - {0}
+    return labels, stats, set(np.unique(edge).tolist()) - {0}
 
 
 def find_rooms(
@@ -98,23 +111,26 @@ def find_rooms(
     have a room on at least one side is returned unchanged.
     """
 
-    labels, outside = floor_patches(walls, doors, shape)
+    labels, stats, outside = floor_patches(walls, doors, shape)
     min_area = mm2_to_px(min_area_mm2, dpi)
     epsilon = max(1.0, mm_to_px(simplify_mm, dpi))
     rooms: list[Room] = []
     room_of: dict[int, UUID] = {}
 
-    for patch in range(1, int(labels.max()) + 1):
-        if patch in outside:
+    for patch in range(1, len(stats)):
+        x, y, width, height, area = (int(v) for v in stats[patch])
+
+        if patch in outside or area < min_area:
             continue
 
-        mask = (labels == patch).astype(np.uint8)
-        area = int(mask.sum())
+        # Work on the patch's bounding box only, not the whole image. The box is
+        # grown by a one-pixel border of non-floor, so contours and distances
+        # come out exactly as they would on the full image.
+        mask = np.zeros((height + 2, width + 2), dtype=np.uint8)
+        mask[1:-1, 1:-1] = labels[y : y + height, x : x + width] == patch
+        left, top = x - 1, y - 1
 
-        if area < min_area:
-            continue
-
-        contours, _ = cv2.findContours(mask, cv2.RETR_EXTERNAL, cv2.CHAIN_APPROX_SIMPLE)
+        contours, _ = cv2.findContours(mask, cv2.RETR_EXTERNAL, cv2.CHAIN_APPROX_SIMPLE, offset=(left, top))
         outline = cv2.approxPolyDP(max(contours, key=cv2.contourArea), epsilon, True)
 
         if len(outline) < 3:
@@ -125,27 +141,30 @@ def find_rooms(
         cy, cx = np.unravel_index(int(depth.argmax()), depth.shape)
 
         room = Room(
-            polygon=[Point(x=float(x), y=float(y)) for x, y in outline.reshape(-1, 2)], center=Point(x=float(cx), y=float(cy))
+            polygon=[Point(x=float(px), y=float(py)) for px, py in outline.reshape(-1, 2)],
+            center=Point(x=float(cx + left), y=float(cy + top)),
         )
 
         rooms.append(room)
         room_of[patch] = room.id
 
-    return rooms, [_link(door, walls, labels, room_of, outside) for door in doors]
+    by_id = walls_by_id(walls)
+
+    return rooms, [_link(door, door_wall(door, by_id), labels, room_of, outside) for door in doors]
 
 
 def _link(
-    door: Opening, walls: list[Wall], labels: np.ndarray, room_of: dict[int, UUID], outside: set[int], max_reach: float = 3.0
+    door: Opening, wall: Wall, labels: np.ndarray, room_of: dict[int, UUID], outside: set[int], max_reach: float = 3.0
 ) -> Opening:
     """Set 'connects' on a doorway from what lies on its two sides.
 
-    Walks out from the doorway's middle, square to its wall, until it reaches
-    a room or open ground, for at most `max_reach` wall thicknesses. Barriers
-    and slivers too small to be rooms are stepped over, so a doorway drawn as
-    two close lines still finds the rooms beyond them.
+    Walks out from the doorway's middle, square to 'wall' (the wall it was
+    found from), until it reaches a room or open ground, for at most
+    `max_reach` wall thicknesses. Barriers and slivers too small to be rooms
+    are stepped over, so a doorway drawn as two close lines still finds the
+    rooms beyond them.
     """
 
-    wall = door_wall(door, walls)
     span = math.hypot(wall.end.x - wall.start.x, wall.end.y - wall.start.y)
     nx, ny = -(wall.end.y - wall.start.y) / span, (wall.end.x - wall.start.x) / span
     height, width = labels.shape

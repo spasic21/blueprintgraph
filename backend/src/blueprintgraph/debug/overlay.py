@@ -6,7 +6,7 @@ import cv2
 import numpy as np
 
 from blueprintgraph.detect.junctions import Junction
-from blueprintgraph.detect.rooms import door_ends, door_wall
+from blueprintgraph.detect.rooms import door_ends, door_wall, walls_by_id
 from blueprintgraph.models import Opening, Point, Room, Wall
 
 ROOM_TINTS = [
@@ -135,9 +135,12 @@ def draw_doors(
 ) -> np.ndarray:
     """Draw each doorway as a stretch of its wall line in 'color' (green by default)."""
 
+    by_id = walls_by_id(walls)
+
     for door in doors:
-        start, end = door_ends(door, walls)
-        thickness = max(3, round(door_wall(door, walls).thickness_px / 2))
+        wall = door_wall(door, by_id)
+        start, end = door_ends(door, wall)
+        thickness = max(3, round(wall.thickness_px / 2))
         a, b = (round(start.x), round(start.y)), (round(end.x), round(end.y))
         cv2.line(canvas, a, b, color, thickness)
 
