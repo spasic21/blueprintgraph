@@ -164,6 +164,7 @@ src/blueprintgraph/
     settings.py         # Every pipeline threshold, grouped by step
     models.py           # Data models: Point, Wall, Opening, Room, Floor, FloorPlan
     geometry.py         # Shared geometry: axes along a wall, crossings, distances
+    spatial.py          # Grid index: nearby walls and ends without comparing every pair
     units.py            # Paper millimetres to pixels, via DPI
     pipeline.py         # detect_plan() and to_floor_plan(): every step in order
     preprocess/

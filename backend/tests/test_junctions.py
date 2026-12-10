@@ -140,3 +140,16 @@ def test_end_in_reach_of_two_walls_takes_the_nearer() -> None:
     snapped = snap_walls([far, near, stem])
 
     assert snapped[2].start.y == pytest.approx(112)
+
+
+def test_junction_lies_on_the_walls_that_meet_there() -> None:
+    """A far wall whose line passes within the tolerance must not set the junction's position."""
+    far = wall(500, 0.6, 600, 0.6)  # on nearly the same line as 'through', well away from the tee
+    through = wall(0, 0, 100, 0)
+    stem = wall(50, 0, 50, 100)
+
+    junctions = find_junctions([far, through, stem])
+
+    assert len(junctions) == 1
+    assert (junctions[0].point.x, junctions[0].point.y) == pytest.approx((50, 0))
+    assert junctions[0].kind is JunctionKind.TEE
