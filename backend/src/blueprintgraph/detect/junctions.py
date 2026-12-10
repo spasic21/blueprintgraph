@@ -7,6 +7,7 @@ connect. snap_walls() moves each end onto the centerline of the wall it meets,
  and find_junctions() lists the points where walls then join.
 """
 
+from collections.abc import Callable
 from dataclasses import dataclass
 from enum import StrEnum
 from uuid import UUID
@@ -14,6 +15,7 @@ from uuid import UUID
 from blueprintgraph.geometry import beyond, crossing, distance, distance_to_wall
 from blueprintgraph.models import Point, Wall
 from blueprintgraph.settings import JunctionSettings
+from blueprintgraph.spatial import Grid, box_around, wall_box
 
 
 class JunctionKind(StrEnum):
@@ -47,6 +49,8 @@ def snap_walls(walls: list[Wall], settings: JunctionSettings = JunctionSettings(
     """
 
     reach = settings.reach
+    thickest = max((w.thickness_px for w in walls), default=0.0)
+    grid = Grid.of((wall_box(w) for w in walls), 2 * reach * thickest)
     snapped: list[Wall] = []
 
     for wall in walls:
@@ -55,7 +59,10 @@ def snap_walls(walls: list[Wall], settings: JunctionSettings = JunctionSettings(
         for name, end in list(ends.items()):
             best: tuple[float, Point] | None = None
 
-            for other in walls:
+            # A crossing within reach of both walls lies within reach * (both thicknesses) of 'end'.
+            for k in grid.near(box_around([end], reach * (thickest + wall.thickness_px))):
+                other = walls[k]
+
                 if other is wall:
                     continue
 
@@ -98,24 +105,32 @@ def find_junctions(walls: list[Wall], tolerance: float = 1.0) -> list[Junction]:
     them (corner), some (tee), or none (cross).
     """
 
+    grid = Grid.of((wall_box(w) for w in walls), tolerance)
     candidates: list[Point] = []
 
     for i, a in enumerate(walls):
         candidates += [a.start, a.end]
 
-        for b in walls[i + 1 :]:
-            p = crossing(a, b)
+        # Only walls that come within 'tolerance' of each other can meet.
+        for j in grid.near(wall_box(a, 2 * tolerance)):
+            if j <= i:
+                continue
+
+            p = crossing(a, walls[j])
 
             if p is not None:
                 candidates.append(p)
 
     junctions: list[Junction] = []
+    found = Grid(tolerance)  # the junctions so far, in the same order
 
     for p in candidates:
-        if any(distance(p, j.point) <= tolerance for j in junctions):
+        around = box_around([p], tolerance)
+
+        if any(distance(p, junctions[k].point) <= tolerance for k in found.near(around)):
             continue
 
-        touching = [w for w in walls if distance_to_wall(p, w) <= tolerance]
+        touching = [walls[k] for k in grid.near(around) if distance_to_wall(p, walls[k]) <= tolerance]
 
         if len(touching) < 2:
             continue
@@ -130,16 +145,25 @@ def find_junctions(walls: list[Wall], tolerance: float = 1.0) -> list[Junction]:
             kind = JunctionKind.TEE
 
         junctions.append(Junction(point=p, wall_ids=tuple(w.id for w in touching), kind=kind))
+        found.add(box_around([p]))
 
     return junctions
+
+
+def at_junction(junctions: list[Junction], tolerance: float = 1.0) -> Callable[[Point], bool]:
+    """A test for whether a point lies within 'tolerance' of any of 'junctions'."""
+
+    grid = Grid.of((box_around([j.point]) for j in junctions), tolerance)
+
+    def test(p: Point) -> bool:
+        return any(distance(p, junctions[k].point) <= tolerance for k in grid.near(box_around([p], tolerance)))
+
+    return test
 
 
 def free_ends(walls: list[Wall], junctions: list[Junction], tolerance: float = 1.0) -> list[Point]:
     """Wall ends that are not at any junction: door jambs, and wall that stop short."""
 
-    return [
-        end
-        for wall in walls
-        for end in (wall.start, wall.end)
-        if not any(distance(end, j.point) <= tolerance for j in junctions)
-    ]
+    joined = at_junction(junctions, tolerance)
+
+    return [end for wall in walls for end in (wall.start, wall.end) if not joined(end)]

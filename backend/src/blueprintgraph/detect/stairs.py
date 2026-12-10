@@ -32,11 +32,6 @@ class Stair:
     treads: float
     step_px: float
 
-    def contains(self, x: float, y: float, margin: float) -> bool:
-        """Whether (x, y) lies inside the box grown by 'margin' on every side."""
-
-        return self.x0 - margin <= x <= self.x1 + margin and self.y0 - margin <= y <= self.y1 + margin
-
 
 # A thin line segment: (low, high) extent along it, and its position across it.
 Segment1D = tuple[float, float, float]
@@ -198,13 +193,29 @@ def clear_channel(binary: np.ndarray, wall: Wall, settings: StairSettings = Stai
     return float(rows[lines[0] + 1 : lines[-1]].min())
 
 
-def _share_inside(wall: Wall, stair: Stair, margin: float, samples: int = 50) -> float:
-    """The share of a wall's length that lies inside a stair's box grown by 'margin'."""
+def _share_inside(wall: Wall, stair: Stair, margin: float) -> float:
+    """The share of a wall's length that lies inside a stair's box grown by 'margin'.
 
-    xs = np.linspace(wall.start.x, wall.end.x, samples)
-    ys = np.linspace(wall.start.y, wall.end.y, samples)
+    Clips the wall's centerline to the box (Liang-Barsky): along each axis,
+    the part of the wall between the box's two sides is worked out exactly.
+    """
 
-    return float(np.mean([stair.contains(x, y, margin) for x, y in zip(xs, ys, strict=True)]))
+    low, high = 0.0, 1.0
+    axes = (
+        (wall.start.x, wall.end.x - wall.start.x, stair.x0 - margin, stair.x1 + margin),
+        (wall.start.y, wall.end.y - wall.start.y, stair.y0 - margin, stair.y1 + margin),
+    )
+
+    for start, delta, side_low, side_high in axes:
+        if delta == 0:
+            if not side_low <= start <= side_high:
+                return 0.0
+            continue
+
+        a, b = sorted(((side_low - start) / delta, (side_high - start) / delta))
+        low, high = max(low, a), min(high, b)
+
+    return max(0.0, high - low)
 
 
 def remove_stair_walls(

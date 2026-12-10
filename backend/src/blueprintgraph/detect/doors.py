@@ -16,7 +16,7 @@ import math
 
 import numpy as np
 
-from blueprintgraph.detect.junctions import Junction
+from blueprintgraph.detect.junctions import Junction, at_junction
 from blueprintgraph.detect.strip import sample_strip
 from blueprintgraph.geometry import (
     Axes,
@@ -25,12 +25,12 @@ from blueprintgraph.geometry import (
     beyond,
     crossing,
     direction,
-    distance,
     length,
     span,
 )
 from blueprintgraph.models import Opening, OpeningKind, Point, Wall
 from blueprintgraph.settings import DoorSettings
+from blueprintgraph.spatial import Grid, box_around, wall_box
 from blueprintgraph.units import mm_to_px
 
 
@@ -39,13 +39,14 @@ def _free_wall_ends(
 ) -> list[tuple[Wall, Point, float, float]]:
     """Each wall end at no junction, as (wall, end, ux, uy): (ux, uy) points away from the wall."""
 
+    joined = at_junction(junctions, tolerance)
     found = []
 
     for wall in walls:
         ux, uy = direction(wall.start, wall.end)
 
         for end, sign in ((wall.start, -1.0), (wall.end, 1.0)):
-            if not any(distance(end, j.point) <= tolerance for j in junctions):
+            if not joined(end):
                 found.append((wall, end, sign * ux, sign * uy))
 
     return found
@@ -76,16 +77,26 @@ def _blocked_share(end: Point, far: Point, walls: list[Wall], skip: tuple[Wall, 
     return min(covered / (high - low), 1.0) if high > low else 0.0
 
 
-def _wall_ahead(wall: Wall, end: Point, ux: float, uy: float, walls: list[Wall]) -> tuple[float, Point, Wall] | None:
-    """The nearest wall whose centerline crosses the line straight ahead of 'end'.
+def _walls_near(walls: list[Wall], grid: Grid, box: tuple[float, float, float, float]) -> list[Wall]:
+    """The walls whose boxes overlap 'box', in list order. 'grid' holds the walls' boxes."""
+
+    return [walls[k] for k in grid.near(box)]
+
+
+def _wall_ahead(
+    wall: Wall, end: Point, ux: float, uy: float, walls: list[Wall], grid: Grid, max_ahead: float
+) -> tuple[float, Point, Wall] | None:
+    """The nearest wall whose centerline crosses the line straight ahead of 'end', at most 'max_ahead' away.
 
     Returns (distance ahead, crossing point, that wall), or None if no wall
-    crosses ahead within reach of its own ends.
+    crosses ahead in range, within reach of its own ends. 'grid' holds the
+    walls' boxes.
     """
 
     nearest: tuple[float, Point, Wall] | None = None
 
-    for other in walls:
+    # The crossing is at most 'max_ahead' from 'end' and one thickness past the other wall's ends.
+    for other in _walls_near(walls, grid, box_around([end], max_ahead + wall.thickness_px)):
         if other is wall:
             continue
 
@@ -96,7 +107,7 @@ def _wall_ahead(wall: Wall, end: Point, ux: float, uy: float, walls: list[Wall])
 
         ahead = (p.x - end.x) * ux + (p.y - end.y) * uy
 
-        if ahead > 0 and (nearest is None or ahead < nearest[0]):
+        if 0 < ahead <= max_ahead and (nearest is None or ahead < nearest[0]):
             nearest = (ahead, p, other)
 
     return nearest
@@ -224,12 +235,13 @@ def find_doorway_stubs(
 
     max_width = mm_to_px(settings.max_width_mm, dpi)
     min_length = mm_to_px(settings.stub_min_length_mm, dpi)
+    grid = Grid.of((wall_box(w) for w in walls), max_width + min_length)
     stubs: list[Wall] = []
 
     for wall, end, ux, uy in _free_wall_ends(walls, junctions):
-        ahead = _wall_ahead(wall, end, ux, uy, walls)
+        ahead = _wall_ahead(wall, end, ux, uy, walls, grid, max_width + min_length)
 
-        if ahead is None or ahead[0] > max_width + min_length:
+        if ahead is None:
             continue
 
         reach, far, other = ahead
@@ -293,8 +305,13 @@ def find_doorways(
     max_width = mm_to_px(settings.max_width_mm, dpi)
     parallel = math.cos(math.radians(settings.angle_tolerance_degrees))
     ends = _free_wall_ends(walls, junctions)
-    doors, used = _staggered_doorways(ends, walls, max_width, parallel)
+    thickest = max((w.thickness_px for w in walls), default=0.0)
+    wall_grid = Grid.of((wall_box(w) for w in walls), max_width)
+    end_grid = Grid.of((box_around([e[1]]) for e in ends), max_width)
+    doors, used = _staggered_doorways(ends, walls, wall_grid, end_grid, max_width, parallel)
 
+    # Anything further ahead than 'max_width' could only give a doorway too wide to
+    # record, so the searches below stop there.
     for i, (wall, end, ux, uy) in enumerate(ends):
         if i in used:
             continue
@@ -302,7 +319,9 @@ def find_doorways(
         # Nearest facing free end on the same line.
         partner: tuple[float, int] | None = None
 
-        for j, (other, other_end, vx, vy) in enumerate(ends):
+        for j in end_grid.near(box_around([end], max_width + thickest)):
+            other, other_end, vx, vy = ends[j]
+
             if j == i or j in used or other is wall:
                 continue
 
@@ -313,14 +332,14 @@ def find_doorways(
             ahead = dx * ux + dy * uy
             aside = abs(dx * uy - dy * ux)
 
-            if ahead <= 0 or aside > max(wall.thickness_px, other.thickness_px) / 2:
+            if not 0 < ahead <= max_width or aside > max(wall.thickness_px, other.thickness_px) / 2:
                 continue
 
             if partner is None or ahead < partner[0]:
                 partner = (ahead, j)
 
         # Nearest wall whose side lies across the line ahead.
-        side = _wall_ahead(wall, end, ux, uy, walls)
+        side = _wall_ahead(wall, end, ux, uy, walls, wall_grid, max_width)
 
         # Whichever is nearer is what this end faces.
         if partner is not None and (side is None or partner[0] <= side[0]):
@@ -367,7 +386,12 @@ def _segments_cross(a: Point, b: Point, wall: Wall) -> bool:
 
 
 def _staggered_doorways(
-    ends: list[tuple[Wall, Point, float, float]], walls: list[Wall], max_width: float, parallel: float
+    ends: list[tuple[Wall, Point, float, float]],
+    walls: list[Wall],
+    wall_grid: Grid,
+    end_grid: Grid,
+    max_width: float,
+    parallel: float,
 ) -> tuple[list[Opening], set[int]]:
     """Doorways that run square to their walls, between the free ends of two staggered walls.
 
@@ -381,15 +405,20 @@ def _staggered_doorways(
     thicker wall), more than both walls' thicknesses apart across them but no
     more than 'max_width', and nothing may cross the gap.
 
+    'wall_grid' and 'end_grid' hold the boxes of 'walls' and of the ends' points.
     Returns the doorways, and the indices in 'ends' of the ends that frame them.
     """
 
+    thickest = max((w.thickness_px for w in walls), default=0.0)
     doors: list[Opening] = []
     used: set[int] = set()
 
     for i, (wall, end, ux, uy) in enumerate(ends):
-        for j, (other, other_end, vx, vy) in enumerate(ends[i + 1 :], start=i + 1):
-            if other is wall or ux * vx + uy * vy > -parallel:  # must run on in opposite directions
+        # The two ends are at most one thickness apart along the walls and 'max_width' across.
+        for j in end_grid.near(box_around([end], max_width + thickest)):
+            other, other_end, vx, vy = ends[j]
+
+            if j <= i or other is wall or ux * vx + uy * vy > -parallel:  # must run on in opposite directions
                 continue
 
             dx, dy = other_end.x - end.x, other_end.y - end.y
@@ -402,7 +431,9 @@ def _staggered_doorways(
             if not wall.thickness_px + other.thickness_px < across <= max_width:
                 continue
 
-            if any(_segments_cross(end, other_end, w) for w in walls if w is not wall and w is not other):
+            crossed = _walls_near(walls, wall_grid, box_around([end, other_end]))
+
+            if any(_segments_cross(end, other_end, w) for w in crossed if w is not wall and w is not other):
                 continue
 
             doors.append(

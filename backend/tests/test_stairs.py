@@ -1,7 +1,7 @@
 import numpy as np
 import pytest
 
-from blueprintgraph.detect.stairs import clear_channel, find_stairs, remove_stair_walls
+from blueprintgraph.detect.stairs import Stair, _share_inside, clear_channel, find_stairs, remove_stair_walls
 from blueprintgraph.models import Point, Wall
 
 
@@ -126,3 +126,20 @@ def test_shallow_stack_of_lines_is_not_a_stair() -> None:
         image[x : x + 2, 40:260] = 255
 
     assert find_stairs(image, dpi=200) == []
+
+
+@pytest.mark.parametrize(
+    ("x1", "y1", "x2", "y2", "share"),
+    [
+        (0, 50, 200, 50, 0.5),  # enters the box half-way along
+        (120, 50, 180, 50, 1.0),  # wholly inside
+        (300, 50, 400, 50, 0.0),  # wholly outside
+        (50, 0, 150, 100, 0.5),  # diagonal, half inside
+        (100, 50, 100, 50, 1.0),  # a single point inside
+    ],
+)
+def test_share_inside_is_exact(x1: float, y1: float, x2: float, y2: float, share: float) -> None:
+    stair = Stair(x0=110, y0=10, x1=190, y1=90, treads=5, step_px=10)  # grown by 10: x 100..200, y 0..100
+    wall = Wall(start=Point(x=x1, y=y1), end=Point(x=x2, y=y2), thickness_px=5)
+
+    assert _share_inside(wall, stair, margin=10) == pytest.approx(share)

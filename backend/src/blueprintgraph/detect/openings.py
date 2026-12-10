@@ -235,12 +235,15 @@ def bridge_windows(
     """
 
     max_gap = mm_to_px(settings.max_gap_mm, dpi)
-    remaining = sorted(walls, key=lambda w: length(w.start, w.end), reverse=True)
+    ordered = sorted(walls, key=lambda w: length(w.start, w.end), reverse=True)
+    taken = [False] * len(ordered)  # already part of a line
     merged: list[Wall] = []
     windows: list[Opening] = []
 
-    while remaining:
-        seed = remaining.pop(0)
+    for i, seed in enumerate(ordered):
+        if taken[i]:
+            continue
+
         axes = Axes.of_wall(seed)
         seed_angle = angle_degrees(seed.start, seed.end)
         _, _, seed_across = span(seed, axes)
@@ -248,15 +251,17 @@ def bridge_windows(
         # Every remaining piece on the same line as the seed, in order along it.
         line = [seed]
 
-        for wall in list(remaining):
-            if angle_difference(seed_angle, angle_degrees(wall.start, wall.end)) > settings.angle_tolerance_degrees:
+        for j in range(i + 1, len(ordered)):
+            wall = ordered[j]
+
+            if taken[j] or angle_difference(seed_angle, angle_degrees(wall.start, wall.end)) > settings.angle_tolerance_degrees:
                 continue
 
             _, _, across = span(wall, axes)
 
             if abs(across - seed_across) <= max(seed.thickness_px, wall.thickness_px) / 2:
                 line.append(wall)
-                remaining.remove(wall)
+                taken[j] = True
 
         line.sort(key=lambda w: span(w, axes)[0])
 
