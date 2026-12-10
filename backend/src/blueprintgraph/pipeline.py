@@ -10,8 +10,8 @@ from dataclasses import dataclass
 
 import numpy as np
 
-from blueprintgraph.detect.bands import BandDetection, detect_walls_from_bands
-from blueprintgraph.detect.doors import find_doorways
+from blueprintgraph.detect.bands import BandDetection, detect_walls_from_bands, drop_text_walls, merge_double_walls
+from blueprintgraph.detect.doors import find_doorway_stubs, find_doorways
 from blueprintgraph.detect.junctions import Junction, find_junctions, snap_walls
 from blueprintgraph.detect.masks import thick_ink
 from blueprintgraph.detect.openings import bridge_windows, find_inline_windows
@@ -43,15 +43,21 @@ def detect_plan(gray: np.ndarray, dpi: float, settings: PipelineSettings = Pipel
 
     Steps, in order:
     1. Binarize: ink becomes white, paper black.
-    2. Wall bands: thick, straight runs of ink become wall pieces.
+    2. Wall bands: thick, straight runs of ink become wall pieces, all walls of
+        one direction at one shared angle (exactly 0 unless the scan is rotated).
+        Pieces that are really bold lettering (separate letters, not one line of
+        ink) are dropped.
     3. Stairs: stacks of treads are found, and wall pieces that are really a
-        stair's outline are dropped.
+        stair's outline are dropped. Then walls drawn as two thin strips (a
+        sliding door's pocket) are merged into one, after stair outlines are
+        gone, since those are drawn as two lines too.
     4. Bridging: wall pieces separated by a window are joined, and the window
         recorded. Gaps that are not windows stay open.
     5. Inline windows: windows drawn inside an unbroken wall are added.
     6. Junctions: wall ends are snapped onto the walls they meet, so the walls
         connect, and the meeting points are listed.
-    7. Doorways: the gaps that walls leave open are recorded.
+    7. Doorways: short wall pieces across a doorway, too short for step 2, are
+        recovered first; then the gaps that walls leave open are recorded.
     8. Rooms: the areas that walls and doorways enclose are found, and each
         doorway is linked to the rooms on its two sides.
 
@@ -66,13 +72,21 @@ def detect_plan(gray: np.ndarray, dpi: float, settings: PipelineSettings = Pipel
     bands = detect_walls_from_bands(binary, dpi, settings.walls, thick=thick)
 
     stairs = find_stairs(binary, dpi, settings.stairs, thick=thick)
-    pieces = remove_stair_walls(bands.walls, stairs, binary, settings.stairs)
+    pieces = drop_text_walls(bands.walls, binary, settings.walls)
+    pieces = remove_stair_walls(pieces, stairs, binary, settings.stairs)
+    pieces = merge_double_walls(pieces, dpi, settings.walls)
 
     walls, windows = bridge_windows(pieces, binary, dpi, settings.windows)
     windows = windows + find_inline_windows(walls, binary, dpi, known=windows, settings=settings.windows)
 
     walls = snap_walls(walls, settings.junctions)
     junctions = find_junctions(walls)
+
+    stubs = find_doorway_stubs(walls, junctions, thick, dpi, settings.doors)
+
+    if stubs:
+        walls = walls + stubs
+        junctions = find_junctions(walls)
 
     doors = find_doorways(walls, junctions, dpi, settings.doors)
     rooms, doors = find_rooms(walls, doors, binary.shape, dpi, settings.rooms)

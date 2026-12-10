@@ -49,6 +49,15 @@ class WallSettings:
     min_aspect: float = 2.5  # length / thickness: walls are long and thin, chimneys boxy
     kernel_thicknesses: float = 1.5  # line kernels are at least this many max_thickness_mm long
 
+    # Double walls: two thin parallel strips drawn as one wall (e.g. a sliding door's
+    # pocket) are merged. A real space between two walls is far wider than this gap.
+    double_max_gap_mm: float = 1.5  # widest gap between the strips' faces
+    double_min_overlap: float = 0.8  # share of the shorter strip the other must run alongside
+    double_angle_tolerance_degrees: float = 2.0  # how far from parallel the strips may be
+
+    # Text: a wall is one continuous piece of ink; bold lettering read as a wall is many.
+    min_ink_ratio: float = 1.0  # longest piece of ink under a wall, as a multiple of its length
+
 
 @dataclass(frozen=True)
 class StairSettings:
@@ -105,6 +114,11 @@ class DoorSettings:
 
     max_width_mm: float = 40.0  # widest doorway
     angle_tolerance_degrees: float = 10.0  # how far from facing each other two ends may point
+    max_blocked_share: float = 0.25  # share of a doorway that may run inside another wall's body
+
+    # Short wall pieces across a doorway, too short for the wall detector's kernels.
+    stub_min_length_mm: float = 5.0  # shortest piece; handwritten digits are shorter
+    stub_min_fill: float = 0.6  # share of the wall's thickness its ink must fill, all along it
 
 
 @dataclass(frozen=True)

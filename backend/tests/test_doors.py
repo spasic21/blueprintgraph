@@ -1,6 +1,7 @@
+import numpy as np
 import pytest
 
-from blueprintgraph.detect.doors import find_doorways
+from blueprintgraph.detect.doors import find_doorway_stubs, find_doorways
 from blueprintgraph.detect.junctions import find_junctions, snap_walls
 from blueprintgraph.models import OpeningKind, Point, Wall
 
@@ -93,3 +94,80 @@ def test_end_at_a_junction_does_not_look_through_the_wall_it_meets() -> None:
     walls = [through, stem, beyond]
 
     assert find_doorways(walls, find_junctions(walls), dpi=200) == []
+
+
+def test_doorway_may_not_run_through_another_walls_body() -> None:
+    """A sliding door between two pocket walls: the left pocket is one thick wall, the
+    right one two thin strips (as if its strips had not been merged). The top strip
+    pairs with the left wall: the real opening. The bottom strip's end has no partner
+    left, so it looks on to the wall crossing at x=100, right through the left pocket.
+    That stretch is not open, so it is not a doorway."""
+
+    across = wall(100, 0, 100, 400)
+    left_pocket = wall(100, 200, 300, 200, thickness=40)
+    top_strip = wall(600, 186, 900, 186, thickness=12)
+    bottom_strip = wall(600, 214, 900, 214, thickness=12)
+
+    doors = find_doorways([across, left_pocket, top_strip, bottom_strip], [], dpi=400)
+    near_pocket = [d for d in doors if 150 < d.position.y < 250]
+
+    assert len(near_pocket) == 1
+    assert near_pocket[0].width_px == pytest.approx(300)  # x=300 to x=600, the real opening
+
+
+def test_short_wall_past_a_doorway_is_recovered_and_the_doorway_stops_at_it() -> None:
+    """A closet wall: a piece above the door, the door, then a piece too short for the
+    wall detector, running into the closet's bottom wall. The short piece is drawn in
+    the thick-ink mask, but not given as a wall."""
+
+    thick = np.zeros((400, 400), dtype=np.uint8)
+    thick[100:300, 95:105] = 255  # the whole west wall line, ink-wise...
+    thick[180:240, 95:105] = 0  # ...with the doorway left open (y=180 to 240)
+    thick[295:305, 95:300] = 255  # the bottom wall
+
+    upper = wall(100, 100, 100, 180)  # detected: the piece above the door
+    bottom = wall(100, 300, 300, 300)  # detected: the closet's bottom wall
+    walls = [upper, bottom]
+
+    stubs = find_doorway_stubs(walls, find_junctions(walls), thick, dpi=200)
+
+    assert len(stubs) == 1
+    assert stubs[0].start.y == pytest.approx(240, abs=2) and stubs[0].end.y == pytest.approx(300)
+
+    doors = find_doorways([*walls, *stubs], find_junctions([*walls, *stubs]), dpi=200)
+
+    assert len(doors) == 1
+    assert doors[0].width_px == pytest.approx(60, abs=2)  # the opening only, not on to y=300
+
+
+def test_digits_too_short_to_be_a_wall_are_not_recovered() -> None:
+    """The same, but the ink past the doorway is only 3mm long: handwriting, not wall."""
+
+    thick = np.zeros((400, 400), dtype=np.uint8)
+    thick[100:180, 95:105] = 255
+    thick[276:300, 95:105] = 255  # 24px = 3mm at 200 dpi
+    thick[295:305, 95:300] = 255
+
+    walls = [wall(100, 100, 100, 180), wall(100, 300, 300, 300)]
+
+    assert find_doorway_stubs(walls, find_junctions(walls), thick, dpi=200) == []
+
+
+def test_door_between_staggered_wall_ends_runs_across_the_gap() -> None:
+    hall = wall(300, 0, 300, 130)  # runs down, ends at y=130
+    closet = wall(360, 125, 360, 300)  # beside it, runs on down from y=125
+
+    doors = find_doorways([hall, closet], [], dpi=50)
+    across = [d for d in doors if d.across_wall]
+
+    assert len(across) == 1
+    assert (across[0].position.x, across[0].position.y) == pytest.approx((330, 127.5))
+    assert across[0].width_px == pytest.approx(60)
+
+
+def test_staggered_walls_running_the_same_way_or_blocked_are_not_doorways() -> None:
+    same_way = [wall(300, 0, 300, 130), wall(360, 0, 360, 125)]  # both stop at the same line: a passage mouth
+    blocked = [wall(300, 0, 300, 130), wall(360, 125, 360, 300), wall(330, 60, 330, 200)]  # a wall in the gap
+
+    assert not any(d.across_wall for d in find_doorways(same_way, [], dpi=50))
+    assert not any(d.across_wall for d in find_doorways(blocked, [], dpi=50))

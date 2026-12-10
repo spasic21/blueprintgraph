@@ -150,13 +150,41 @@ def distance_to_wall(p: Point, wall: Wall) -> float:
     return math.hypot(p.x - (wall.start.x + t * dx), p.y - (wall.start.y + t * dy))
 
 
-def opening_ends(opening: Opening, wall: Wall) -> tuple[Point, Point]:
-    """The two ends of a door or window: 'width_px' long, centered on its position, along 'wall'."""
+def opening_direction(opening: Opening, wall: Wall) -> tuple[float, float]:
+    """The unit direction a door or window runs in: along 'wall', or square to it if `across_wall`."""
 
     ux, uy = direction(wall.start, wall.end)
+
+    return (-uy, ux) if opening.across_wall else (ux, uy)
+
+
+def opening_ends(opening: Opening, wall: Wall) -> tuple[Point, Point]:
+    """The two ends of a door or window: 'width_px' long, centered on its position, in opening_direction()."""
+
+    ux, uy = opening_direction(opening, wall)
     half = opening.width_px / 2
 
     return (
         Point(x=opening.position.x - half * ux, y=opening.position.y - half * uy),
         Point(x=opening.position.x + half * ux, y=opening.position.y + half * uy),
     )
+
+
+def contains(polygon: list[Point], p: Point) -> bool:
+    """Whether 'p' lies inside 'polygon' (even-odd rule; points exactly on an edge may go either way)."""
+
+    inside = False
+    j = len(polygon) - 1
+
+    for i in range(len(polygon)):
+        a, b = polygon[i], polygon[j]
+
+        if (a.y > p.y) != (b.y > p.y):
+            x = a.x + (p.y - a.y) * (b.x - a.x) / (b.y - a.y)
+
+            if p.x < x:
+                inside = not inside
+
+        j = i
+
+    return inside

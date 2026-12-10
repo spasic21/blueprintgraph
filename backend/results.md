@@ -49,12 +49,40 @@ bands the default.
 | 2026-10-27 | + hatching filter: min_ink_fraction 0.1, face_margin 0.8mm | 18 | 13 | 0.72 | 0.76 | 0.74 | — |
 | 2026-10-28 | thickness 1.0–6.5mm (was 1.5–5.0): no change on this plan | 18 | 13 | 0.72 | 0.76 | 0.74 | 0.88 |
 | 2026-11-03 | **bands detector** (no clean step) | 25 | 17 | 0.68 | 1.00 | 0.81 | 0.94 |
+| 2026-12-09 | Current pipeline before the text rule | 24 | 17 | 0.71 | 1.00 | 0.83 | 0.95 |
+| 2026-12-09 | + drop text walls (longest ink piece ≥ wall length) | 18 | 17 | 0.94 | 1.00 | 0.97 | 0.98 |
 
 Lines detector still misses: stairwell left, WIC / first bath above door,
 closet divider, right closet top. Remaining false positives: two room-name
 texts, shower top, shower inner edge, bed edge.
 
 Bands detector: no misses.
+
+Text rule: six "walls" were strokes of bold room names (Big desktop, Bedrm-2,
+Master Bdrm, ...). Each crosses several letters, and the longest piece of ink
+under it was 0.26-0.61x its length; every real wall on all five plans is 5x or
+more. Dropping them also removed their false doors (14 -> 7) and two sliver rooms
+they cut off (11 -> 9).
+
+Staggered doors: Bedrm-2 and Bedrm-3 were one room because both their doors were
+missed. Each runs sideways from the end of the hall's east wall to the end of the
+closet wall beside it, so it lies along no wall and the look straight ahead from
+a free end never meets it. find_doorways now also pairs the free ends of parallel,
+staggered walls that stop side by side and run on in opposite directions. It found
+exactly these two doors on all five plans. Rooms 9 -> 11: the bedrooms split, and
+the small landing between the hall and the two bedroom doors is now a room of its
+own (hall -> landing -> each bedroom).
+
+Straight walls: each wall's centerline used to be a least-squares fit to its own
+band, so ink touching it (a sink, a jamb, the shower outline) tilted it by up to
+1.5 degrees. Now all walls of one direction share one slope, the length-weighted
+median of each band's Theil-Sen slope, and each wall sits at the median of its
+band's middles. Exactly 0 on test_blueprint and both Bullard floors (every line
+square); the true rotation on scans (Folsom +0.46 / -0.08, synthetic -0.56 / +0.63
+degrees; the labels give +0.45 / +0.17 and -0.7). Scores unchanged. One Bullard
+wall that was 16px off vertical is now straight. Tried and dropped: fitting only
+where a band has its thinnest usual thickness. Walls are drawn thinner at windows,
+so it moved Bullard's south wall off three windows.
 
 ## folsom_second_floor
 
@@ -63,6 +91,8 @@ Bands detector: no misses.
 | 2026-10-28 | **Held-out**, lines detector as of 2026-10-27 | 17 | 8 | 0.47 | 0.40 | 0.43 | — |
 | 2026-10-28 | thickness 1.0–6.5mm (was 1.5–5.0) | 24 | 13 | 0.54 | 0.65 | 0.59 | 0.73 |
 | 2026-11-03 | **bands detector** (no clean step) | 31 | 19 | 0.61 | 0.95 | 0.75 | 0.88 |
+| 2026-12-09 | Current pipeline before double walls (bridging, stairs, snapping) | 22 | 19 | 0.86 | 0.95 | 0.90 | 0.96 |
+| 2026-12-09 | + merge double walls: face gap ≤ 1.5mm, overlap ≥ 0.8; doorways must be clear | 20 | 19 | 0.95 | 0.95 | 0.95 | 0.97 |
 
 Held-out run: of the 9 false positives, 7 were fragments of real walls split
 at windows (a window is ~170px at 402 DPI, far above the 32px merge gap).
@@ -76,16 +106,34 @@ Bands: only miss is [12] "between the two B doors" (~90px), shorter than the
 154px line kernel at 402 DPI. Length precision 0.82 vs counted 0.61: most
 false positives are real walls split at windows.
 
+Double walls: the sliding-door pockets are drawn as two thin strips each. The
+left pocket's gap was narrow enough for thick_ink to close, so it came out as one
+wall; the right one came out as two, the lower one a false wall, and its free end
+made a false 569px doorway through the left pocket. Merging strips whose faces are
+within 1.5mm (the pocket gap is ~0.7mm; a closet between walls is ~6mm) makes both
+pockets one wall each. It also merged the hatched east wall's two face lines near
+the NE corner, removing a second false wall. Doorways that run more than 25%
+inside another wall are now rejected as well, as a second safeguard. On Bullard
+(no labels yet) the merges uncovered a window that was missed before.
+
 ## synthetic_plan
 
 | Date | Settings | Precision | Recall | F1 | Length F1 |
 |---|---|---|---|---|---|
 | 2026-11-03 | lines detector | 0.44 | 0.44 | 0.44 | 0.75 |
 | 2026-11-03 | bands detector | 0.68 | 0.94 | 0.79 | 0.92 |
+| 2026-12-09 | Current pipeline (bridging, stairs, snapping, double walls, text rule) | 1.00 | 0.94 | 0.97 | 0.99 |
+| 2026-12-09 | + short wall pieces across doorways (≥ 5mm, solid wall ink) | 1.00 | 1.00 | 1.00 | 1.00 |
 
 Lines missed every solid-filled interior wall. Bands' only miss is a 0.7m closet wall
 (55px, under the 77px kernel); all 7 false positives are exterior walls split at
 windows and the entrance.
+
+Doorway stubs: that closet wall made the closet doorway run on to the closet's bottom
+wall (117px instead of 63px). find_doorway_stubs now looks past each free end, along
+its wall's line, for solid wall ink at least 5mm long against the wall it runs into,
+and adds it as a wall. On all five plans it found exactly this one. Doors, rooms and
+links are all correct against the exact labels: 0 corrections.
 
 ## Tried and rejected
 

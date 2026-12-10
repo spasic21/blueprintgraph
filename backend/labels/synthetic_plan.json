@@ -27,5 +27,21 @@
     {"start": [1309.3, 733.4], "end": [1310.4, 827.9], "note": "window"},
     {"start": [366.6, 918.2], "end": [461, 917], "note": "window"},
     {"start": [1075.2, 909.5], "end": [1169.7, 908.4], "note": "window"}
+  ],
+  "doors": [
+    {"start": [323.3, 603.7], "end": [394.2, 602.8], "connects": ["living", "kitchen"], "note": "living / kitchen"},
+    {"start": [599.7, 663.3], "end": [600.6, 734.2], "connects": ["kitchen", "hall"], "note": "kitchen / hall"},
+    {"start": [760.2, 913.4], "end": [831.1, 912.5], "connects": ["hall", "outside"], "note": "front door"},
+    {"start": [912.9, 517.8], "end": [983.8, 516.9], "connects": ["bedroom", "hall"], "note": "bedroom / hall"},
+    {"start": [989.1, 312.1], "end": [990, 383], "connects": ["bedroom", "bath"], "note": "bedroom / bath"},
+    {"start": [1150.1, 593.6], "end": [1150.8, 656.6], "connects": ["closet", "hall"], "note": "closet / hall"}
+  ],
+  "rooms": [
+    {"at": [400, 400], "name": "living"},
+    {"at": [400, 760], "name": "kitchen"},
+    {"at": [790, 360], "name": "bedroom"},
+    {"at": [1150, 360], "name": "bath"},
+    {"at": [870, 720], "name": "hall"},
+    {"at": [1230, 612], "name": "closet"}
   ]
 }

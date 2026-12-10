@@ -1,14 +1,20 @@
-"""Score the wall detector against hand-labelled plans.
+"""Score the pipeline against hand-labelled plans.
 
 Usage:
     uv run python scripts/evaluate.py                    # every plan in labels/
     uv run python scripts/evaluate.py labels/plan.json   # one or more specific plans
-    uv run python scripts/evaluate.py -v                 # also list misses and false positives
+    uv run python scripts/evaluate.py -v                 # also list every mistake
+
+Prints two tables: walls and windows, then doors, rooms, door links and the
+corrections a user would need to make. Doors, rooms and links are scored only
+for plans whose label file has them.
 
 For each plan, draws outputs/<plan>/evaluation.png:
-    green  = labelled wall that was found
-    red    = labelled wall that was missed
-    orange = detected wall that matches nothing
+    green   = labelled wall, window, door or room that was found
+    red     = labelled one that was missed
+    orange  = detection that matches nothing (walls, windows, doors, extra rooms)
+    magenta = found door joining the wrong rooms, or rooms merged into one
+Windows are drawn thicker than walls, doors thicker still; rooms are dots.
 """
 
 import argparse
@@ -17,152 +23,197 @@ from pathlib import Path
 import cv2
 import numpy as np
 
-from blueprintgraph.evaluation.labels import PlanLabels, load_labels
-from blueprintgraph.evaluation.score import (
-    MATCH_TOLERANCE_MM,
-    LengthScore,
-    MatchScore,
-    score_wall_lengths,
-    score_walls,
-    score_windows,
-)
-from blueprintgraph.geometry import Segment
-from blueprintgraph.models import Opening, Point, Wall
-from blueprintgraph.pipeline import detect_plan
+from blueprintgraph.evaluation.labels import OUTSIDE_NAME, PlanLabels, load_labels
+from blueprintgraph.evaluation.score import LengthScore, MatchScore, PlanScore, score_plan
+from blueprintgraph.models import OUTSIDE, Point
+from blueprintgraph.pipeline import Detection, detect_plan
 from blueprintgraph.preprocess.load import load_grayscale
-from blueprintgraph.units import mm_to_px
 
 GREEN = (0, 160, 0)
 RED = (0, 0, 230)
 ORANGE = (0, 140, 255)
+MAGENTA = (200, 0, 200)
 
 
-def evaluate_plan(path: Path, verbose: bool) -> tuple[MatchScore, LengthScore, MatchScore | None]:
-    """Run the pipeline on one labeled plan, score it, and draw the result.
-
-    Returns the wall score, the wall length score, and the window score (None
-    when the plan has no window labels).
-    """
+def evaluate_plan(path: Path, verbose: bool) -> PlanScore:
+    """Run the pipeline on one labelled plan, score it, and draw the result."""
 
     labels = load_labels(path)
-    unreviewed = sum(1 for w in [*labels.walls, *labels.windows] if (w.note or "").startswith("auto"))
+    unreviewed = sum(
+        1 for item in [*labels.walls, *labels.windows, *labels.doors, *labels.rooms] if (item.note or "").startswith("auto")
+    )
 
     if unreviewed:
         print(f"WARNING: {path.name}: {unreviewed} labels are still unreviewed drafts")
 
     gray = load_grayscale(Path(labels.image))
     found = detect_plan(gray, labels.dpi)
-    detected, windows = found.walls, found.windows
-
-    label_segments = [w.segment() for w in labels.walls]
-    tolerance = mm_to_px(MATCH_TOLERANCE_MM, labels.dpi)
-    score = score_walls(detected, label_segments, max_offset=tolerance)
-    lengths = score_wall_lengths(detected, label_segments, max_offset=tolerance)
-    window_segments = [w.segment() for w in labels.windows]
-    window_score = score_windows(windows, window_segments, max_offset=tolerance) if labels.windows else None
+    score = score_plan(labels, found)
 
     if verbose:
-        print_details(path.stem, labels, detected, score, windows, window_score)
+        print_details(path.stem, labels, found, score)
 
-    draw(gray, labels, label_segments, detected, score, window_segments, windows, window_score)
+    draw(gray, labels, found, score)
 
-    return score, lengths, window_score
+    return score
 
 
-def print_details(
-    name: str,
-    labels: PlanLabels,
-    detected: list[Wall],
-    score: MatchScore,
-    windows: list[Opening],
-    window_score: MatchScore | None,
-) -> None:
+def print_details(name: str, labels: PlanLabels, found: Detection, score: PlanScore) -> None:
     print(f"\n{name}")
 
-    for m in score.missed:
-        print(f"    Missed [{m}] {labels.walls[m].note or ''}")
+    for m in score.walls.missed:
+        print(f"  missed wall [{m}] {labels.walls[m].note or ''}")
 
-    for f in score.false_positives:
-        wall = detected[f]
-
+    for f in score.walls.false_positives:
+        w = found.walls[f]
         print(
-            f"  false   ({wall.start.x:.0f}, {wall.start.y:.0f}) -> ({wall.end.x:.0f}, {wall.end.y:.0f})"
-            f"  thickness {wall.thickness_px:.1f}px",
+            f"  false wall   ({w.start.x:.0f}, {w.start.y:.0f}) -> ({w.end.x:.0f}, {w.end.y:.0f})"
+            f"  thickness {w.thickness_px:.1f}px"
         )
 
-    if window_score is None:
-        return
+    for kind, opening_score, items, detected in (
+        ("window", score.windows, labels.windows, found.windows),
+        ("door", score.doors, labels.doors, found.doors),
+    ):
+        if opening_score is None:
+            continue
 
-    for m in window_score.missed:
-        print(f"  missed window [{m}] {labels.windows[m].note or ''}")
+        for m in opening_score.missed:
+            print(f"  missed {kind} [{m}] {items[m].note or ''}")
 
-    for f in window_score.false_positives:
-        o = windows[f]
-        print(f"  false window at ({o.position.x:.0f}, {o.position.y:.0f})  width {o.width_px:.0f}px")
+        for f in opening_score.false_positives:
+            o = detected[f]
+            print(f"  false {kind} at ({o.position.x:.0f}, {o.position.y:.0f})  width {o.width_px:.0f}px")
+
+    if score.rooms is not None:
+        for m in score.rooms.missed:
+            print(f"  missed room '{labels.rooms[m].name}'")
+
+        for _, merged in score.rooms.merged:
+            print(f"  merged rooms: {', '.join(labels.rooms[g].name for g in merged)}")
+
+        for d in score.rooms.extra:
+            center = found.rooms[d].center
+            where = f"({center.x:.0f}, {center.y:.0f})" if center else ""
+            print(f"  extra room at {where}")
+
+    if score.links is not None and score.rooms is not None:
+        name_of = {found.rooms[d].id: labels.rooms[g].name for d, g in score.rooms.matches}
+        name_of[OUTSIDE] = OUTSIDE_NAME
+        detected_of = {g: d for d, g in score.doors.matches} if score.doors else {}
+
+        for g in score.links.wrong:
+            sides = found.doors[detected_of[g]].connects
+            got = " / ".join(name_of.get(side, "?") for side in sides) if sides else "nothing"
+            truth = " / ".join(labels.doors[g].connects or ())
+            print(f"  wrong link: door [{g}] should join {truth}, joins {got}")
 
 
-def draw(
-    gray: np.ndarray,
-    labels: PlanLabels,
-    label_segments: list[Segment],
-    detected: list[Wall],
-    score: MatchScore,
-    window_segments: list[Segment],
-    windows: list[Opening],
-    window_score: MatchScore | None,
-) -> None:
-    """Draw found, missed and false walls and windows over the plan image."""
+def draw(gray: np.ndarray, labels: PlanLabels, found: Detection, score: PlanScore) -> None:
+    """Draw found, missed and false detections over the plan image."""
 
     canvas = cv2.cvtColor(gray, cv2.COLOR_GRAY2BGR)
     width = max(2, round(gray.shape[1] / 300))
 
     def line(a: Point, b: Point, color: tuple[int, int, int], thickness: int) -> None:
-        cv2.line(
-            canvas,
-            (round(a.x), round(a.y)),
-            (round(b.x), round(b.y)),
-            color,
-            thickness,
-        )
+        cv2.line(canvas, (round(a.x), round(a.y)), (round(b.x), round(b.y)), color, thickness)
 
-    missed = set(score.missed)
+    def ring(p: Point, radius: float, color: tuple[int, int, int]) -> None:
+        cv2.circle(canvas, (round(p.x), round(p.y)), max(round(radius), 3 * width), color, width)
 
-    for segment, (a, b) in enumerate(label_segments):
-        line(a, b, RED if segment in missed else GREEN, width)
+    missed = set(score.walls.missed)
 
-    for d in score.false_positives:
-        line(detected[d].start, detected[d].end, ORANGE, width)
+    for i, label in enumerate(labels.walls):
+        line(*label.segment(), RED if i in missed else GREEN, width)
 
-    if window_score is not None:
-        missed_windows = set(window_score.missed)
+    for f in score.walls.false_positives:
+        line(found.walls[f].start, found.walls[f].end, ORANGE, width)
 
-        for segment, (a, b) in enumerate(window_segments):
-            line(a, b, RED if segment in missed_windows else GREEN, 3 * width)
+    wrong_links = set(score.links.wrong) if score.links else set()
 
-        for f in window_score.false_positives:
-            o = windows[f]
-            center = (round(o.position.x), round(o.position.y))
-            cv2.circle(canvas, center, max(round(o.width_px / 2), 3 * width), ORANGE, width)
+    for opening_score, items, detected, thickness in (
+        (score.windows, labels.windows, found.windows, 3 * width),
+        (score.doors, labels.doors, found.doors, 5 * width),
+    ):
+        if opening_score is None:
+            continue
+
+        missed_openings = set(opening_score.missed)
+
+        for i, label in enumerate(items):
+            is_door = detected is found.doors
+            color = RED if i in missed_openings else MAGENTA if is_door and i in wrong_links else GREEN
+            line(*label.segment(), color, thickness)
+
+        for f in opening_score.false_positives:
+            ring(detected[f].position, detected[f].width_px / 2, ORANGE)
+
+    if score.rooms is not None:
+        merged = {g for _, gs in score.rooms.merged for g in gs}
+        missed_rooms = set(score.rooms.missed)
+
+        for d in score.rooms.extra:
+            outline = np.array([[p.x, p.y] for p in found.rooms[d].polygon], dtype=np.int32)
+            cv2.polylines(canvas, [outline], True, ORANGE, width)
+
+        for i, room in enumerate(labels.rooms):
+            color = RED if i in missed_rooms else MAGENTA if i in merged else GREEN
+            p = (round(room.at[0]), round(room.at[1]))
+            cv2.circle(canvas, p, 4 * width, color, -1)
+            cv2.putText(canvas, room.name, (p[0] + 5 * width, p[1]), cv2.FONT_HERSHEY_SIMPLEX, width / 3, color, width)
 
     out_dir = Path("outputs") / Path(labels.image).stem
     out_dir.mkdir(parents=True, exist_ok=True)
     cv2.imwrite(str(out_dir / "evaluation.png"), canvas)
 
 
+def _prf(score: MatchScore | LengthScore | None) -> str:
+    if score is None:
+        return f"{'-':>5} {'-':>5} {'-':>5}"
+
+    return f"{score.precision:5.2f} {score.recall:5.2f} {score.f1:5.2f}"
+
+
+def _mean(values: list[float]) -> str:
+    return f"{sum(values) / len(values):5.2f}" if values else f"{'-':>5}"
+
+
+def print_tables(results: list[tuple[str, PlanScore]]) -> None:
+    prf = f"{'P':>5} {'R':>5} {'F1':>5}"
+    gap = " " * 7
+
+    print(f"\n{'':24} {'---- counted walls ----':>23}   {'---- wall length ----':>21}   {'------ windows ------':>21}")
+    print(f"{'plan':24} {prf}{gap}{prf}{gap}{prf}")
+
+    for name, s in results:
+        print(f"{name:24} {_prf(s.walls)}{gap}{_prf(s.lengths)}{gap}{_prf(s.windows)}")
+
+    wall_f1 = _mean([s.walls.f1 for _, s in results])
+    length_f1 = _mean([s.lengths.f1 for _, s in results])
+    window_f1 = _mean([s.windows.f1 for _, s in results if s.windows])
+    blank = f"{'':5} {'':5}"
+    print(f"{'mean':24} {blank} {wall_f1}{gap}{blank} {length_f1}{gap}{blank} {window_f1}")
+
+    print(f"\n{'':24} {'------- doors -------':>21}   {'-------- rooms --------':>23}   {'links':>7}   {'corrections':>11}")
+    print(f"{'plan':24} {prf}   {'found':>7} {'merged':>7} {'extra':>7}   {'right':>7}   {'total':>11}")
+
+    for name, s in results:
+        if s.rooms:
+            merged = sum(len(g) for _, g in s.rooms.merged)
+            rooms = f"{len(s.rooms.matches):>3}/{s.rooms.label_count:<3} {merged:>7} {len(s.rooms.extra):>7}"
+        else:
+            rooms = f"{'-':>7} {'-':>7} {'-':>7}"
+
+        links = f"{s.links.correct:>3}/{s.links.checked:<3}" if s.links else f"{'-':>7}"
+        c = s.corrections
+        breakdown = f"walls {c.walls}, windows {c.windows}, doors {c.doors}, rooms {c.rooms}, links {c.links}"
+        print(f"{name:24} {_prf(s.doors)}   {rooms}   {links}   {c.total:>11}   ({breakdown})")
+
+
 def main() -> None:
-    parser = argparse.ArgumentParser(description="Score the wall detector.")
-    parser.add_argument(
-        "labels",
-        nargs="*",
-        type=Path,
-        help="Label files (default: all)",
-    )
-    parser.add_argument(
-        "-v",
-        "--verbose",
-        action="store_true",
-        help="List misses and False Positives",
-    )
+    parser = argparse.ArgumentParser(description="Score the pipeline against hand-labelled plans.")
+    parser.add_argument("labels", nargs="*", type=Path, help="Label files (default: all)")
+    parser.add_argument("-v", "--verbose", action="store_true", help="List every miss and false detection")
 
     args = parser.parse_args()
     paths = args.labels or sorted(Path("labels").glob("*.json"))
@@ -170,27 +221,7 @@ def main() -> None:
     if not paths:
         raise SystemExit("No label files found in labels/")
 
-    results = [(path.stem, *evaluate_plan(path, args.verbose)) for path in paths]
-
-    prf = f"{'P':>5} {'R':>5} {'F1':>5}"
-    print(f"\n{'':24} {'---- counted walls ----':>23}", end="")
-    print(f"   {'---- wall length ----':>21}   {'------ windows ------':>21}")
-    print(f"{'plan':24} {prf}       {prf}       {prf}")
-
-    for name, s, ls, ws in results:
-        windows = f"{ws.precision:5.2f} {ws.recall:5.2f} {ws.f1:5.2f}" if ws else f"{'-':>5} {'-':>5} {'-':>5}"
-        print(
-            f"{name:24} {s.precision:5.2f} {s.recall:5.2f} {s.f1:5.2f}"
-            f"       {ls.precision:5.2f} {ls.recall:5.2f} {ls.f1:5.2f}"
-            f"       {windows}"
-        )
-    mean_f1 = sum(s.f1 for _, s, _, _ in results) / len(results)
-    mean_length_f1 = sum(ls.f1 for _, _, ls, _ in results) / len(results)
-    window_f1s = [ws.f1 for _, _, _, ws in results if ws]
-    mean_window = f"{sum(window_f1s) / len(window_f1s):5.2f}" if window_f1s else f"{'-':>5}"
-    print(
-        f"{'mean':24} {'':5} {'':5} {mean_f1:5.2f}       {'':5} {'':5} {mean_length_f1:5.2f}       {'':5} {'':5} {mean_window}"
-    )
+    print_tables([(path.stem, evaluate_plan(path, args.verbose)) for path in paths])
 
 
 if __name__ == "__main__":

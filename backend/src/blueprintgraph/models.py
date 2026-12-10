@@ -102,6 +102,9 @@ class Opening(Entity):
     position: Point
     width_px: float = Field(gt=0)
     wall_id: UUID | None = None
+    # True for a doorway that runs square to its wall, from the wall's end
+    # across to a staggered wall beside it, rather than along the wall's line.
+    across_wall: bool = False
     connects: tuple[UUID, UUID] | None = None
     swing_degrees: float | None = None
 

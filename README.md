@@ -82,9 +82,10 @@ uv run python scripts/evaluate.py labels/folsom_second_floor.json
 # Redraw a plan from its GeoJSON alone, to check the export is complete.
 uv run python scripts/draw_geojson.py outputs/folsom_second_floor/plan.geojson
 
-# Start a label file from the pipeline's walls and windows (notes marked "auto"),
-# or draw one over its image.
+# Start a label file from everything the pipeline finds (notes marked "auto"), add
+# draft doors and rooms to an existing one, or draw one over its image.
 uv run python scripts/labels.py draft data/plan.png 300
+uv run python scripts/labels.py draft-rooms labels/plan.json
 uv run python scripts/labels.py show labels/plan.json
 
 uv run pytest
@@ -98,17 +99,30 @@ marked 52'-4" is 6.54 in on paper. If it spans 2,664 px, the DPI is 2,664 / 6.54
 
 ## Evaluation
 
-`labels/<plan>.json` holds hand labels for each test plan: wall centrelines and windows,
-jamb to jamb. `scripts/evaluate.py` matches detections to labels one-to-one and reports
-precision, recall and F1, both by count and by length. It also draws
-`outputs/<plan>/evaluation.png`: green for found, red for missed, orange for false, with
-windows drawn thicker.
+`labels/<plan>.json` holds hand labels for each test plan: wall centrelines; windows
+and doors, jamb to jamb; and optionally rooms, as one named point inside each room, with
+each door naming the two rooms it joins (or `"outside"`). `scripts/evaluate.py` matches
+detections to labels one-to-one and reports:
+
+- **Walls and windows:** precision, recall and F1 (walls by count and by length).
+- **Doors:** precision, recall and F1, matched by position like windows.
+- **Rooms:** how many labelled rooms were found on their own, merged with another
+  (usually a wall that leaks) or missed, and how many detected rooms are extra (a piece
+  of a split room, or not a room).
+- **Links:** for each door found, whether it joins the right two rooms.
+- **Corrections:** roughly how many edits a user would make to turn the detection into
+  the truth: each wrong or missed wall, window and door, each room fix, and each wrong link.
+
+It also draws `outputs/<plan>/evaluation.png`: green for found, red for missed, orange
+for false or extra, magenta for merged rooms and wrongly linked doors.
 
 - Labels whose note starts with `auto` are drafts that haven't been reviewed.
   `evaluate.py` warns about them.
 - `tests/test_regression.py` runs the whole pipeline on Folsom, the synthetic plan and
-  `test_blueprint`, and fails if a wall or window score drops below its floor, walls stop
-  connecting, or fewer rooms are found or joined.
+  `test_blueprint`, and fails if a wall, window or door score drops below its floor, walls
+  stop connecting, fewer rooms are found or joined, or more corrections are needed.
+- Door and room labels: the synthetic plan's are exact (from its known geometry). Folsom's
+  are unreviewed drafts from `labels.py draft-rooms`; check them with `labels.py show`.
 - `labels/bullard_house_first_floor.json` is an empty placeholder, and Bullard's second
   floor has no labels yet. The placeholder doesn't load, so `evaluate.py` with no
   arguments stops on it. Until it's filled in or removed, pass the label files to score.
@@ -120,13 +134,15 @@ windows drawn thicker.
 - **Axis-aligned walls only,** with no deskew.
 - **Fireplaces and chimney masses break the walls they sit in.** This causes missed
   windows, false doors and rooms that leak.
-- **Walls shorter than about 10 mm on paper are missed.**
+- **Walls shorter than about 10 mm on paper are missed,** unless they sit across a doorway
+  from another wall and are at least 5 mm long (those are recovered).
 - **Every open gap is recorded as a door.** Doors aren't told apart from archways, and
   swing direction isn't detected.
 - **Confidence isn't computed yet,** so every detection from the default pipeline has
   confidence 1.0.
 - **One floor per image.**
-- **Doors and rooms are only checked against known truth on the synthetic plan.**
+- **Doors and rooms are only checked against reviewed labels on the synthetic plan;**
+  Folsom's door and room labels are still drafts.
 
 ## Libraries
 

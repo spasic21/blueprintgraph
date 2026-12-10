@@ -19,34 +19,6 @@ ROOM_TINTS = [
 ]
 
 
-def draw_segments(
-    image: np.ndarray,
-    segments: list[tuple[Point, Point]],
-    color: tuple[int, int, int] = (0, 0, 255),
-    thickness: int = 2,
-) -> np.ndarray:
-    """Return a color copy of 'image' with each segment drawn over it.
-
-    Args:
-        image: 2D grayscale or binary source image.
-        segments: endpoint pairs, such as label segments.
-        color: BGR, not RGB. Default is red.
-    """
-
-    canvas = cv2.cvtColor(image, cv2.COLOR_GRAY2BGR)
-
-    for start, end in segments:
-        cv2.line(
-            canvas,
-            (round(start.x), round(start.y)),
-            (round(end.x), round(end.y)),
-            color,
-            thickness,
-        )
-
-    return canvas
-
-
 def draw_walls(
     image: np.ndarray,
     walls: list[Wall],
