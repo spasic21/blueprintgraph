@@ -1,7 +1,7 @@
 import numpy as np
 import pytest
 
-from blueprintgraph.detect.doors import find_doorway_stubs, find_doorways
+from blueprintgraph.detect.doors import extend_wall_ends, find_doorway_stubs, find_doorways
 from blueprintgraph.detect.junctions import find_junctions, snap_walls
 from blueprintgraph.models import OpeningKind, Point, Wall
 
@@ -171,3 +171,64 @@ def test_staggered_walls_running_the_same_way_or_blocked_are_not_doorways() -> N
 
     assert not any(d.across_wall for d in find_doorways(same_way, [], dpi=50))
     assert not any(d.across_wall for d in find_doorways(blocked, [], dpi=50))
+
+
+def test_wall_ends_that_frame_staggered_doors_start_no_door_between_them() -> None:
+    # A hall wall broken by an open gap (y 130-190), with a closet wall beside the gap.
+    # Each hall wall end frames a door across to the closet wall, so the gap between
+    # the two hall wall ends is open floor, not a third door.
+    upper, lower = wall(300, 0, 300, 130), wall(300, 190, 300, 400)
+    closet = wall(360, 125, 360, 195)
+
+    doors = find_doorways([upper, lower, closet], [], dpi=50)
+
+    assert len(doors) == 2
+    assert all(d.across_wall for d in doors)
+
+
+def hatched_wall(image: np.ndarray, top: int, bottom: int, left: int = 100, right: int = 110) -> None:
+    """A vertical wall drawn as two face lines with diagonal hatching between them."""
+
+    image[top:bottom, left] = 255
+    image[top:bottom, right] = 255
+
+    for y in range(top, bottom):
+        image[y, left + 1 + (y % 8)] = 255 if left + 1 + (y % 8) < right else 0
+
+
+def test_free_end_moves_out_to_where_the_drawing_closes_the_wall() -> None:
+    image = np.zeros((300, 300), dtype=np.uint8)
+    hatched_wall(image, 40, 260)
+    image[40, 100:111] = 255  # the line closing the wall's top end
+    found = wall(105, 56, 105, 260)  # the detector stopped 16px short
+
+    moved = extend_wall_ends([found], [], image, pen=1)
+
+    assert moved[0].id == found.id
+    assert (moved[0].start.x, moved[0].start.y) == pytest.approx((105, 40))
+    assert moved[0].end == found.end
+
+
+def test_free_end_does_not_follow_lines_that_are_not_wall() -> None:
+    image = np.zeros((300, 300), dtype=np.uint8)
+    hatched_wall(image, 100, 260)
+    image[80:100, 100] = 255  # the faces carry on as two thin lines with paper between,
+    image[80:100, 110] = 255
+    image[80, 100:111] = 255  # even though a line closes them
+    hollow = wall(105, 100, 105, 260)
+
+    open_ended = np.zeros_like(image)
+    hatched_wall(open_ended, 40, 260)  # hatched all the way, but never closed
+
+    assert extend_wall_ends([hollow], [], image, pen=1)[0].start == hollow.start
+    assert extend_wall_ends([wall(105, 56, 105, 260)], [], open_ended, pen=1)[0].start.y == 56
+
+
+def test_free_end_moves_no_further_than_its_limit() -> None:
+    image = np.zeros((300, 300), dtype=np.uint8)
+    hatched_wall(image, 40, 260)
+    image[40, 100:111] = 255  # closed, but 60px (6 thicknesses) past the end found
+    image[70, 90:121] = 255  # a line crossing the wall at the 3-thickness limit is not its end
+    found = wall(105, 100, 105, 260)
+
+    assert extend_wall_ends([found], [], image, pen=1)[0].start == found.start

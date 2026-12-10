@@ -11,7 +11,7 @@ from dataclasses import dataclass
 import numpy as np
 
 from blueprintgraph.detect.bands import BandDetection, detect_walls_from_bands, drop_text_walls, merge_double_walls
-from blueprintgraph.detect.doors import find_doorway_stubs, find_doorways
+from blueprintgraph.detect.doors import extend_wall_ends, find_doorway_stubs, find_doorways
 from blueprintgraph.detect.junctions import Junction, find_junctions, snap_walls
 from blueprintgraph.detect.masks import thick_ink
 from blueprintgraph.detect.openings import bridge_windows, find_inline_windows
@@ -56,8 +56,9 @@ def detect_plan(gray: np.ndarray, dpi: float, settings: PipelineSettings = Pipel
     5. Inline windows: windows drawn inside an unbroken wall are added.
     6. Junctions: wall ends are snapped onto the walls they meet, so the walls
         connect, and the meeting points are listed.
-    7. Doorways: short wall pieces across a doorway, too short for step 2, are
-        recovered first; then the gaps that walls leave open are recorded.
+    7. Doorways: free wall ends are moved out to where the drawing ends the
+        wall, and short wall pieces across a doorway, too short for step 2, are
+        recovered; then the gaps that walls leave open are recorded.
     8. Rooms: the areas that walls and doorways enclose are found, and each
         doorway is linked to the rooms on its two sides.
 
@@ -80,6 +81,8 @@ def detect_plan(gray: np.ndarray, dpi: float, settings: PipelineSettings = Pipel
     windows = windows + find_inline_windows(walls, binary, dpi, known=windows, settings=settings.windows)
 
     walls = snap_walls(walls, settings.junctions)
+    junctions = find_junctions(walls)
+    walls = extend_wall_ends(walls, junctions, binary, pen, settings.doors)
     junctions = find_junctions(walls)
 
     stubs = find_doorway_stubs(walls, junctions, thick, dpi, settings.doors)

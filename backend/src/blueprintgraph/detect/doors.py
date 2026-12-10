@@ -5,18 +5,30 @@ usually one side of a doorway. A doorway is the open stretch from such an end
 to whatever lies straight ahead of it: the facing end of the next piece of the
 same wall, or the side of another wall.
 
-Before that, find_doorway_stubs() recovers short wall pieces on the far side of
+Before that, extend_wall_ends() moves free wall ends out to where the drawing
+really ends them, and find_doorway_stubs() recovers short wall pieces on the far side of
 a doorway that were too short for the wall detector, so the doorway stops at
 them instead of running on to the next wall.
 """
 
+import itertools
 import math
 
 import numpy as np
 
 from blueprintgraph.detect.junctions import Junction
 from blueprintgraph.detect.strip import sample_strip
-from blueprintgraph.geometry import Axes, angle_degrees, angle_difference, beyond, crossing, direction, distance, span
+from blueprintgraph.geometry import (
+    Axes,
+    angle_degrees,
+    angle_difference,
+    beyond,
+    crossing,
+    direction,
+    distance,
+    length,
+    span,
+)
 from blueprintgraph.models import Opening, OpeningKind, Point, Wall
 from blueprintgraph.settings import DoorSettings
 from blueprintgraph.units import mm_to_px
@@ -88,6 +100,109 @@ def _wall_ahead(wall: Wall, end: Point, ux: float, uy: float, walls: list[Wall])
             nearest = (ahead, p, other)
 
     return nearest
+
+
+def extend_wall_ends(
+    walls: list[Wall], junctions: list[Junction], binary: np.ndarray, pen: float, settings: DoorSettings = DoorSettings()
+) -> list[Wall]:
+    """Move free wall ends out to where the wall really ends in the drawing.
+
+    The wall detector works on a cleaned thick-ink mask, which can lose the
+    last stretch of a wall where its hatching is sparse, and with it a short
+    jamb at its end. The doorway beside it then starts too early. From each
+    free end this follows the wall's two face lines (the outermost lines that
+    run all along the wall's body) outward in 'binary' (the raw ink), each
+    within a pen width of where it ran, for at most `end_max_thicknesses` wall thicknesses, and moves the
+    end to where they stop, if all of these hold:
+    - the faces stop at a line drawn across the wall (ink over at least
+      `end_min_closing` of its width): a wall's end is drawn closed, while
+      leader and dimension lines just stop;
+    - the faces stop before that limit;
+    - no stretch of one wall thickness along the way is hollow: each holds at
+      least `end_min_fill` of the ink found inside the wall's own body, so two
+      thin lines with paper between them do not count.
+    Walls keep their ids; ends at junctions are not moved.
+    """
+
+    tol = max(1, round(pen))  # a stroke's own width
+    moved: list[Wall] = []
+    free = {id(end): (ux, uy) for _, end, ux, uy in _free_wall_ends(walls, junctions)}  # ends are the walls' own points
+
+    for wall in walls:
+        ends = {"start": wall.start, "end": wall.end}
+
+        for name, end in list(ends.items()):
+            outward = free.get(id(end))
+
+            if outward is not None:
+                ends[name] = _wall_end(wall, end, outward, binary, tol, settings)
+
+        moved.append(wall.model_copy(update=ends) if ends["start"] is not wall.start or ends["end"] is not wall.end else wall)
+
+    return moved
+
+
+def _wall_end(
+    wall: Wall, end: Point, outward: tuple[float, float], binary: np.ndarray, tol: int, settings: DoorSettings
+) -> Point:
+    """Where the wall that stops at the free end 'end' really ends (see extend_wall_ends)."""
+
+    thickness = wall.thickness_px
+    half = thickness / 2
+    axes = Axes.of_wall(wall)
+    sign = 1.0 if outward[0] * axes.dx + outward[1] * axes.dy > 0 else -1.0
+    reach = round(settings.end_max_thicknesses * thickness)
+    body_steps = round(min(3 * thickness, length(wall.start, wall.end) / 2))
+
+    if reach < 1 or body_steps < 1:
+        return end
+
+    # One strip from inside the wall's body out past its end: rows across, columns along.
+    steps = np.arange(-body_steps, reach + 1)
+    across = axes.across(end)
+    margin = half + 2 * tol
+    strip = sample_strip(binary, axes.along(end) + sign * steps, across, margin, axes)
+    offsets = np.arange(math.floor(across - margin), math.ceil(across + margin) + 1) - across
+    outside = steps > 0
+
+    # The faces: the outermost lines on either side that run (nearly) all along the body.
+    solid = strip[:, :body_steps].mean(axis=1) >= 0.8
+    low = offsets[solid & (offsets < 0)]
+    high = offsets[solid & (offsets > 0)]
+
+    if low.size == 0 or high.size == 0:
+        return end
+
+    face_low, face_high = low.min(), high.max()
+    between = (offsets > face_low + tol) & (offsets < face_high - tol)
+
+    if not between.any():
+        return end  # too thin to tell a filled wall from two lines
+    faces = strip[np.abs(offsets - face_low) <= tol].any(axis=0) & strip[np.abs(offsets - face_high) <= tol].any(axis=0)
+    inside = strip[between].mean(axis=0)
+    width = strip[(offsets >= face_low) & (offsets <= face_high)].mean(axis=0)
+
+    # How far both faces run on unbroken past the end. Faces still running at the
+    # limit are not a wall's end within reach (lines carrying on past the wall).
+    run = int(np.argmin(np.append(faces[outside], False)))
+
+    if run < 1 or run >= reach:
+        return end
+
+    # Closed: a line across the wall within a pen width of where the faces stop.
+    last = body_steps + run  # index of the last step in 'steps'
+    if width[max(body_steps + 1, last - 2 * tol) : last + 1].max() < settings.end_min_closing:
+        return end
+
+    # Not hollow: every stretch of one thickness holds some of the body's ink.
+    body_fill = inside[:body_steps].mean()
+    chunks = math.ceil(run / thickness)
+    bounds = np.linspace(body_steps + 1, last + 1, chunks + 1).round().astype(int)
+
+    if any(inside[a:b].mean() < settings.end_min_fill * body_fill for a, b in itertools.pairwise(bounds) if b > a):
+        return end
+
+    return Point(x=end.x + run * outward[0], y=end.y + run * outward[1])
 
 
 def find_doorway_stubs(
@@ -165,6 +280,11 @@ def find_doorways(
     an end looks past the wall that really faces it, e.g. one strip of a wall
     drawn as two lines.
 
+    Doorways between staggered walls (see _staggered_doorways) are found
+    first. A wall end that frames one of those is that door's jamb, so it
+    starts no doorway straight ahead as well: the gap ahead of it is open floor,
+    not a second door.
+
     Each doorway is recorded once, with `wall_id` set to the wall it was found
     from, which gives its direction. Whether a doorway holds a door or is an
     open archway is not decided here; all are recorded as DOOR.
@@ -173,8 +293,7 @@ def find_doorways(
     max_width = mm_to_px(settings.max_width_mm, dpi)
     parallel = math.cos(math.radians(settings.angle_tolerance_degrees))
     ends = _free_wall_ends(walls, junctions)
-    used: set[int] = set()
-    doors: list[Opening] = []
+    doors, used = _staggered_doorways(ends, walls, max_width, parallel)
 
     for i, (wall, end, ux, uy) in enumerate(ends):
         if i in used:
@@ -233,7 +352,7 @@ def find_doorways(
             )
         )
 
-    return doors + _staggered_doorways(ends, walls, max_width, parallel)
+    return doors
 
 
 def _segments_cross(a: Point, b: Point, wall: Wall) -> bool:
@@ -249,7 +368,7 @@ def _segments_cross(a: Point, b: Point, wall: Wall) -> bool:
 
 def _staggered_doorways(
     ends: list[tuple[Wall, Point, float, float]], walls: list[Wall], max_width: float, parallel: float
-) -> list[Opening]:
+) -> tuple[list[Opening], set[int]]:
     """Doorways that run square to their walls, between the free ends of two staggered walls.
 
     Two parallel walls, offset sideways, that stop side by side and run on in
@@ -260,14 +379,16 @@ def _staggered_doorways(
 
     The ends must lie side by side (no further apart along the walls than the
     thicker wall), more than both walls' thicknesses apart across them but no
-    more than 'max_width', and nothing may cross the gap. An end may bound
-    such a doorway as well as one found straight ahead of it.
+    more than 'max_width', and nothing may cross the gap.
+
+    Returns the doorways, and the indices in 'ends' of the ends that frame them.
     """
 
     doors: list[Opening] = []
+    used: set[int] = set()
 
     for i, (wall, end, ux, uy) in enumerate(ends):
-        for other, other_end, vx, vy in ends[i + 1 :]:
+        for j, (other, other_end, vx, vy) in enumerate(ends[i + 1 :], start=i + 1):
             if other is wall or ux * vx + uy * vy > -parallel:  # must run on in opposite directions
                 continue
 
@@ -293,5 +414,6 @@ def _staggered_doorways(
                     across_wall=True,
                 )
             )
+            used.update((i, j))
 
-    return doors
+    return doors, used
