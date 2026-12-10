@@ -11,7 +11,7 @@ from uuid import UUID
 import cv2
 import numpy as np
 
-from blueprintgraph.geometry import direction, opening_ends
+from blueprintgraph.geometry import opening_direction, opening_ends
 from blueprintgraph.models import OUTSIDE, Opening, Point, Room, Wall, opening_wall, walls_by_id
 from blueprintgraph.settings import RoomSettings
 from blueprintgraph.units import mm2_to_px, mm_to_px
@@ -124,15 +124,14 @@ def _link(
 ) -> Opening:
     """Set 'connects' on a doorway from what lies on its two sides.
 
-    Walks out from the doorway's middle, square to 'wall' (the wall it was
-    found from), until it reaches a room or open ground, for at most
+    Walks out from the doorway's middle, square to the doorway, until it reaches a room or open ground, for at most
     `max_reach` wall thicknesses. Barriers and slivers too small to be rooms
     are stepped over, so a doorway drawn as two close lines still finds the
     rooms beyond them.
     """
 
-    ux, uy = direction(wall.start, wall.end)
-    nx, ny = -uy, ux  # square to the wall
+    ux, uy = opening_direction(door, wall)
+    nx, ny = -uy, ux  # square to the doorway
     height, width = labels.shape
     sides: list[UUID | None] = []
 

@@ -88,3 +88,11 @@ def test_opening_wall_rejects_an_opening_on_an_unknown_wall() -> None:
 
     with pytest.raises(ValueError, match="does not belong"):
         opening_wall(stray, walls_by_id([wall]))
+
+
+def test_an_opening_across_its_wall_runs_square_to_it() -> None:
+    wall = Wall(start=Point(x=0, y=100), end=Point(x=0, y=0), thickness_px=10)
+    door = Opening(kind=OpeningKind.DOOR, position=Point(x=30, y=0), width_px=20, wall_id=wall.id, across_wall=True)
+    start, end = opening_ends(door, wall)
+
+    assert sorted([(start.x, start.y), (end.x, end.y)]) == [pytest.approx((20, 0)), pytest.approx((40, 0))]

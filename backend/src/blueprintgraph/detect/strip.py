@@ -21,6 +21,15 @@ def sample_strip(binary: np.ndarray, t: np.ndarray, across: float, half_width: f
     outside the image count as paper.
     """
 
+    return strip_values(binary, t, across, half_width, axes) > 0
+
+
+def strip_values(image: np.ndarray, t: np.ndarray, across: float, half_width: float, axes: Axes) -> np.ndarray:
+    """The pixel values in a strip along a wall, laid out as sample_strip() does.
+
+    Pixels outside the image are 0.
+    """
+
     dx, dy, nx, ny = axes
 
     # Whole-pixel offsets: half-pixel ones would round to every other row and skip lines.
@@ -29,10 +38,10 @@ def sample_strip(binary: np.ndarray, t: np.ndarray, across: float, half_width: f
 
     xs = np.rint(tt * dx + oo * nx).astype(int)
     ys = np.rint(tt * dy + oo * ny).astype(int)
-    height, width = binary.shape
+    height, width = image.shape
     inside = (xs >= 0) & (xs < width) & (ys >= 0) & (ys < height)
 
-    ink = np.zeros(xs.shape, dtype=bool)
-    ink[inside] = binary[ys[inside], xs[inside]] > 0
+    values = np.zeros(xs.shape, dtype=image.dtype)
+    values[inside] = image[ys[inside], xs[inside]]
 
-    return ink
+    return values

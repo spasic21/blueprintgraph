@@ -1,15 +1,20 @@
 import math
-from dataclasses import dataclass
+from dataclasses import dataclass, field
+from uuid import UUID
 
+from blueprintgraph.evaluation.labels import OUTSIDE_NAME, PlanLabels
 from blueprintgraph.geometry import (
     Axes,
     Segment,
     angle_degrees,
     angle_difference,
+    contains,
     direction,
     length,
 )
-from blueprintgraph.models import Opening, Point, Wall
+from blueprintgraph.models import OUTSIDE, Opening, Point, Room, Wall
+from blueprintgraph.pipeline import Detection
+from blueprintgraph.units import mm_to_px
 
 # How far, on paper, a detection may sit from its label and still match.
 MATCH_TOLERANCE_MM = 1.5
@@ -20,7 +25,7 @@ class MatchScore:
     """Result of matching detected walls against labeled walls.
 
     Indices refer to positions in the detected and labeled lists that were
-    passed to score_walls or score_windows.
+    passed to score_walls or score_openings.
     """
 
     matches: list[tuple[int, int]]  # (detected index, label index)
@@ -270,14 +275,14 @@ def score_wall_lengths(
     )
 
 
-def score_windows(detected: list[Opening], labels: list[Segment], max_offset: float) -> MatchScore:
-    """Match detected windows to labelled windows one-to-one and count the results.
+def score_openings(detected: list[Opening], labels: list[Segment], max_offset: float) -> MatchScore:
+    """Match detected windows or doors to labelled ones one-to-one and count the results.
 
-    A detected window matches a label when its position lies within `max_offset`
+    A detection matches a label when its position lies within `max_offset`
     pixels of the label's centreline, and between the label's two ends (with
     `max_offset` of slack at each end). Pairs are accepted greedily, closest
-    centres first, so a window found twice counts once and the copy is a false
-    positive. Width is not scored: where a window is matters more for the graph
+    centres first, so an opening found twice counts once and the copy is a false
+    positive. Width is not scored: where an opening is matters more for the graph
     than exactly how wide it was measured.
     """
 
@@ -299,3 +304,201 @@ def score_windows(detected: list[Opening], labels: list[Segment], max_offset: fl
             candidates.append((length(p, center), d, g))
 
     return _greedy_match(candidates, len(detected), len(labels), largest_first=False)  # closest first
+
+
+@dataclass(frozen=True)
+class RoomScore:
+    """Result of placing labelled room points in detected rooms.
+
+    Indices refer to the detected rooms and labelled room points passed to
+    score_rooms. Each labelled room lands in exactly one of 'matches',
+    'missed' or 'merged'.
+    """
+
+    matches: list[tuple[int, int]]  # (detected index, label index): one label point in one room
+    missed: list[int]  # labels inside no detected room
+    merged: list[tuple[int, list[int]]]  # a detected room holding several labelled rooms
+    extra: list[int]  # detected rooms holding no label: a split-off piece, or not a room at all
+    detected_count: int
+    label_count: int
+
+    @property
+    def recall(self) -> float:
+        """Fraction of labelled rooms found on their own."""
+
+        return len(self.matches) / self.label_count if self.label_count else 0.0
+
+    @property
+    def corrections(self) -> int:
+        """Edits to fix the rooms: add each missed room, split each merge, remove each extra."""
+
+        return len(self.missed) + sum(len(labels) - 1 for _, labels in self.merged) + len(self.extra)
+
+
+def score_rooms(detected: list[Room], labels: list[Point]) -> RoomScore:
+    """Find which detected room each labelled room point lies in.
+
+    A detected room holding exactly one label point has found that room. One
+    holding several has merged them (usually a wall that leaks). A label point
+    in no detected room was missed. A detected room holding no point is extra:
+    either a piece of a room that was split in two, or not a room at all; one
+    point per room cannot tell those apart.
+    """
+
+    inside: dict[int, list[int]] = {d: [] for d in range(len(detected))}
+    missed: list[int] = []
+
+    for g, point in enumerate(labels):
+        holders = [d for d, room in enumerate(detected) if contains(room.polygon, point)]
+
+        if holders:
+            inside[holders[0]].append(g)  # rooms do not overlap; take the first if they touch
+        else:
+            missed.append(g)
+
+    return RoomScore(
+        matches=[(d, gs[0]) for d, gs in inside.items() if len(gs) == 1],
+        missed=missed,
+        merged=[(d, gs) for d, gs in inside.items() if len(gs) > 1],
+        extra=[d for d, gs in inside.items() if not gs],
+        detected_count=len(detected),
+        label_count=len(labels),
+    )
+
+
+@dataclass(frozen=True)
+class LinkScore:
+    """Whether each correctly found doorway joins the right two rooms."""
+
+    checked: int  # found doorways whose label names its rooms
+    wrong: list[int] = field(default_factory=list)  # label indices of doorways joining the wrong rooms
+
+    @property
+    def correct(self) -> int:
+        return self.checked - len(self.wrong)
+
+
+def score_links(
+    detected_doors: list[Opening],
+    door_connections: list[tuple[str, str] | None],
+    door_score: MatchScore,
+    detected_rooms: list[Room],
+    room_names: list[str],
+    room_score: RoomScore,
+    outside_name: str,
+) -> LinkScore:
+    """Check the rooms each correctly found doorway joins against its label.
+
+    Only doorways matched in 'door_score' are checked, so a missed or false
+    doorway is not counted twice. A detected room counts as a labelled room only
+    when 'room_score' matched the two one-to-one; a doorway into a merged,
+    extra or unlinked room is wrong. Labels without connections are skipped.
+    """
+
+    name_of: dict[UUID, str] = {detected_rooms[d].id: room_names[g] for d, g in room_score.matches}
+    name_of[OUTSIDE] = outside_name
+    checked = 0
+    wrong: list[int] = []
+
+    for d, g in door_score.matches:
+        truth = door_connections[g]
+
+        if truth is None:
+            continue
+
+        checked += 1
+        sides = detected_doors[d].connects
+
+        if sides is None or {name_of.get(side) for side in sides} != set(truth):
+            wrong.append(g)
+
+    return LinkScore(checked=checked, wrong=sorted(wrong))
+
+
+@dataclass(frozen=True)
+class Corrections:
+    """Roughly how many edits a user would make to turn the detection into the truth.
+
+    Each false wall, window or door is one deletion and each missed one is one
+    addition; rooms and links count as in RoomScore and LinkScore. A plan with
+    no door or room labels counts only walls and windows.
+    """
+
+    walls: int
+    windows: int
+    doors: int
+    rooms: int
+    links: int
+
+    @property
+    def total(self) -> int:
+        return self.walls + self.windows + self.doors + self.rooms + self.links
+
+
+def count_corrections(
+    walls: MatchScore,
+    windows: MatchScore | None,
+    doors: MatchScore | None,
+    rooms: RoomScore | None,
+    links: LinkScore | None,
+) -> Corrections:
+    """Add up the edits each score implies. Scores that were not taken count as 0."""
+
+    def fixes(score: MatchScore | None) -> int:
+        return len(score.missed) + len(score.false_positives) if score else 0
+
+    return Corrections(
+        walls=fixes(walls),
+        windows=fixes(windows),
+        doors=fixes(doors),
+        rooms=rooms.corrections if rooms else 0,
+        links=len(links.wrong) if links else 0,
+    )
+
+
+@dataclass(frozen=True)
+class PlanScore:
+    """Every score for one plan. Scores whose labels the plan lacks are None."""
+
+    walls: MatchScore
+    lengths: LengthScore
+    windows: MatchScore | None
+    doors: MatchScore | None
+    rooms: RoomScore | None
+    links: LinkScore | None
+    corrections: Corrections
+
+
+def score_plan(labels: PlanLabels, found: Detection) -> PlanScore:
+    """Score a detection against a plan's labels: every kind of label the plan has."""
+
+    tolerance = mm_to_px(MATCH_TOLERANCE_MM, labels.dpi)
+    wall_segments = [w.segment() for w in labels.walls]
+    walls = score_walls(found.walls, wall_segments, max_offset=tolerance)
+    lengths = score_wall_lengths(found.walls, wall_segments, max_offset=tolerance)
+
+    windows = doors = rooms = links = None
+
+    if labels.windows:
+        windows = score_openings(found.windows, [w.segment() for w in labels.windows], max_offset=tolerance)
+
+    if labels.doors:
+        doors = score_openings(found.doors, [d.segment() for d in labels.doors], max_offset=tolerance)
+
+    if labels.rooms:
+        rooms = score_rooms(found.rooms, [r.point() for r in labels.rooms])
+
+    if doors is not None and rooms is not None:
+        links = score_links(
+            found.doors,
+            [d.connects for d in labels.doors],
+            doors,
+            found.rooms,
+            [r.name for r in labels.rooms],
+            rooms,
+            OUTSIDE_NAME,
+        )
+
+    corrections = count_corrections(walls, windows, doors, rooms, links)
+
+    return PlanScore(walls, lengths, windows, doors, rooms, links, corrections)

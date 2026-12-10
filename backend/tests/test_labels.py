@@ -4,7 +4,9 @@ import pytest
 from pydantic import ValidationError
 
 from blueprintgraph.evaluation.labels import (
+    DoorLabel,
     PlanLabels,
+    RoomLabel,
     WallLabel,
     WindowLabel,
     load_labels,
@@ -100,3 +102,40 @@ def test_empty_wall_list_is_written_compactly(tmp_path: Path) -> None:
 
     assert '"walls": []' in path.read_text(encoding="utf-8")
     assert load_labels(path).walls == []
+
+
+def test_doors_and_rooms_round_trip_through_a_file(tmp_path: Path) -> None:
+    labels = PlanLabels(
+        image="data/plan.png",
+        dpi=300,
+        walls=[WallLabel(start=(0, 0), end=(100, 0))],
+        doors=[DoorLabel(start=(40, 0), end=(60, 0), connects=("hall", "outside"), note="front")],
+        rooms=[RoomLabel(at=(50, 30), name="hall")],
+    )
+    path = tmp_path / "plan.json"
+
+    save_labels(labels, path)
+    text = path.read_text(encoding="utf-8")
+
+    assert load_labels(path) == labels
+    assert '{"start": [40, 0], "end": [60, 0], "connects": ["hall", "outside"], "note": "front"}' in text
+    assert '{"at": [50, 30], "name": "hall"}' in text
+
+
+def test_door_naming_an_unknown_room_is_rejected() -> None:
+    with pytest.raises(ValidationError, match="unknown room"):
+        PlanLabels(
+            image="p.png",
+            dpi=300,
+            walls=[],
+            doors=[DoorLabel(start=(0, 0), end=(10, 0), connects=("hall", "kitchen"))],
+            rooms=[RoomLabel(at=(5, 5), name="hall")],
+        )
+
+
+def test_room_names_must_be_unique_and_not_outside() -> None:
+    with pytest.raises(ValidationError, match="unique"):
+        PlanLabels(image="p.png", dpi=300, walls=[], rooms=[RoomLabel(at=(0, 0), name="bath")] * 2)
+
+    with pytest.raises(ValidationError, match="reserved"):
+        PlanLabels(image="p.png", dpi=300, walls=[], rooms=[RoomLabel(at=(0, 0), name="outside")])

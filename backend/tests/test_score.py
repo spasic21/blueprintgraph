@@ -1,6 +1,6 @@
 import pytest
 
-from blueprintgraph.evaluation.score import score_wall_lengths, score_walls, score_windows
+from blueprintgraph.evaluation.score import score_openings, score_wall_lengths, score_walls
 from blueprintgraph.geometry import Segment
 from blueprintgraph.models import Opening, OpeningKind, Point, Wall
 
@@ -116,13 +116,13 @@ def test_wall_bridging_a_doorway_loses_precision_for_the_gap() -> None:
 
 
 def test_window_on_its_label_matches() -> None:
-    score = score_windows([window(130, 12)], [seg(100, 12, 160, 12)], max_offset=5)
+    score = score_openings([window(130, 12)], [seg(100, 12, 160, 12)], max_offset=5)
 
     assert score.matches == [(0, 0)]
 
 
 def test_window_on_the_same_wall_but_past_the_label_does_not_match() -> None:
-    score = score_windows([window(300, 12)], [seg(100, 12, 160, 12)], max_offset=5)
+    score = score_openings([window(300, 12)], [seg(100, 12, 160, 12)], max_offset=5)
 
     assert score.matches == []
     assert score.missed == [0]
@@ -130,7 +130,7 @@ def test_window_on_the_same_wall_but_past_the_label_does_not_match() -> None:
 
 
 def test_window_found_twice_counts_once() -> None:
-    score = score_windows([window(128, 12), window(133, 12)], [seg(100, 12, 160, 12)], max_offset=5)
+    score = score_openings([window(128, 12), window(133, 12)], [seg(100, 12, 160, 12)], max_offset=5)
 
     assert score.precision == 0.5
     assert score.recall == 1.0
