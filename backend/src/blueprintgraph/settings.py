@@ -120,6 +120,11 @@ class DoorSettings:
     stub_min_length_mm: float = 5.0  # shortest piece; handwritten digits are shorter
     stub_min_fill: float = 0.6  # share of the wall's thickness its ink must fill, all along it
 
+    # Free wall ends that stop short of where the drawing ends the wall (extend_wall_ends).
+    end_max_thicknesses: float = 3.0  # furthest an end may move, in wall thicknesses
+    end_min_closing: float = 0.8  # share of the wall's width the line closing its end must cover
+    end_min_fill: float = 0.25  # least ink inside each stretch moved over, as a share of the body's
+
 
 @dataclass(frozen=True)
 class RoomSettings:

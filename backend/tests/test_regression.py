@@ -41,7 +41,7 @@ FLOORS = {
     # Door and room labels are unreviewed drafts: add door_f1 and most_corrections once checked.
     "folsom_second_floor": Floor(0.93, 0.90, most_free_ends=22, rooms=9, rooms_joined=9),
     "synthetic_plan": Floor(0.98, 0.98, most_free_ends=13, rooms=6, rooms_joined=6, door_f1=0.95, most_corrections=0),
-    "test_blueprint": Floor(0.95, 0.85, most_free_ends=12, rooms=11, rooms_joined=10),
+    "test_blueprint": Floor(0.95, 0.85, most_free_ends=12, rooms=10, rooms_joined=9),
 }
 
 

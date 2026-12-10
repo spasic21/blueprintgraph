@@ -70,8 +70,31 @@ closet wall beside it, so it lies along no wall and the look straight ahead from
 a free end never meets it. find_doorways now also pairs the free ends of parallel,
 staggered walls that stop side by side and run on in opposite directions. It found
 exactly these two doors on all five plans. Rooms 9 -> 11: the bedrooms split, and
-the small landing between the hall and the two bedroom doors is now a room of its
-own (hall -> landing -> each bedroom).
+the small landing between the hall and the two bedroom doors became a room of its
+own, behind a false door across the open gap in the hall's east wall.
+
+Door jambs: each hall wall end at that gap ends in a short crosspiece, the jamb of
+a bedroom door that runs sideways along it. Staggered doors are now found first,
+and a wall end that frames one starts no door straight ahead, so the open gap is
+no longer a door. Doors 9 -> 8, rooms 11 -> 10: the landing is part of the hall,
+which leads straight to both bedrooms. No change on the other four plans. Tried
+and dropped: measuring the crosspieces in the ink (many real doors on Folsom and
+Bullard show the same sideways ink from their leaf or a corner), and looking for
+the door's swing arc and leaf (three synthetic doors have no arc, while the
+false gap picked up the bedroom doors' arcs).
+
+Wall ends: the lower hall wall's top 11px (sparse hatching and its jamb) was lost
+from the thick-ink mask, so the Bedrm-3 door sat at y=190.5 instead of 184.5.
+extend_wall_ends now follows each free end's two face lines out in the raw ink
+and moves the end to where they stop, but only if (1) a line closes the wall
+there, (2) no wall-thickness stretch on the way is hollow (each holds at least a
+quarter of the body's inside ink), and (3) the faces stop within 3 thicknesses.
+Door now at y=185. Each rule was needed on a real plan: Folsom's face lines carry
+on as leader and dimension lines (164px, mostly hollow); a Bullard end's faces ran
+past a crossing line to the limit (rooms 2 -> 1 without rule 3). Across all five
+plans: this end moves 11px, two test_blueprint ends 1px, and one Folsom end 26px
+(the west wall above the left wing, drawn as three lines, to a crossing dimension
+line); nothing else changes and all scores stay the same.
 
 Straight walls: each wall's centerline used to be a least-squares fit to its own
 band, so ink touching it (a sink, a jamb, the shower outline) tilted it by up to
